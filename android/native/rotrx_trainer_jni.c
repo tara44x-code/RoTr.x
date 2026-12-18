@@ -75,3 +75,24 @@ JNIEXPORT jlongArray JNICALL F(nativeTrHpStatus)(JNIEnv *env, jclass c)
     (*env)->SetLongArrayRegion(env, a, 0, 8, v);
     return a;
 }
+
+/* hooks-v1 / speed-v1 */
+#include "rotrx_hooks.h"
+extern volatile float w64_time_scale;
+JNIEXPORT void JNICALL F(nativeHookEnable)(JNIEnv *e, jclass c, jint id, jint on, jfloat p) { rotrx_hook_enable(id, on, p); }
+JNIEXPORT jint JNICALL F(nativeHooksFound)(JNIEnv *e, jclass c) { return rotrx_hooks_found(); }
+JNIEXPORT jlongArray JNICALL F(nativeHookStatus)(JNIEnv *env, jclass c, jint id)
+{
+    long long st[3];
+    rotrx_hook_status(id, st);
+    jlongArray a = (*env)->NewLongArray(env, 3);
+    jlong v[3] = { st[0], st[1], st[2] };
+    (*env)->SetLongArrayRegion(env, a, 0, 3, v);
+    return a;
+}
+JNIEXPORT void JNICALL F(nativeSetTimeScale)(JNIEnv *e, jclass c, jfloat s)
+{
+    if (s < 0.1f) s = 0.1f;
+    if (s > 4.0f) s = 4.0f;
+    w64_time_scale = s;
+}

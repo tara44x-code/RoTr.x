@@ -179,6 +179,7 @@ uint32_t w64_get_last_error(void);
 
 /* time */
 uint64_t w64_now_ns(void);
+uint64_t w64_guest_ns(void); /* RoTr.x speed-v1: scaled guest-visible clock (k32_sync.c) */
 
 /* ---- gamepad identity + snapshot (xinput.c) ----
  * The touch overlay + any hardware pad are presented to the game as one

@@ -44,9 +44,26 @@ pub enum HelperId {
     X87Op = 19,
     Unsupported = 20,
     CallNtDirect = 21,
+    /// RoTr.x hooks-v1: call the registered trainer hook before a hooked guest instruction.
+    Hook = 22,
 }
 
-pub const HELPER_COUNT: usize = 22;
+pub const HELPER_COUNT: usize = 23;
+
+/// RoTr.x hooks-v1: C callback `void hook(SeCpu *cpu, uint64_t guest_pc)` set by
+/// `w64_jit_set_hooks`; null = hooks compiled in but inert.
+pub static HOOK_FN: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
+
+/// Helper behind `HelperId::Hook`. Guest state is flushed to `c` before the call
+/// and reloaded after it, so the callback may read registers and write guest memory.
+pub extern "C" fn se_jit_hook(c: *mut SeCpu, pc: u64) -> i32 {
+    let f = HOOK_FN.load(Ordering::Acquire);
+    if !f.is_null() {
+        let cb: extern "C" fn(*mut SeCpu, u64) = unsafe { core::mem::transmute(f) };
+        cb(c, pc);
+    }
+    0
+}
 
 /// Resolve a `HelperId` to its current process virtual address (ASLR-safe across runs).
 pub fn helper_address(id: u16) -> Option<u64> {
@@ -74,6 +91,7 @@ pub fn helper_address(id: u16) -> Option<u64> {
         19 => se_jit_x87_op as *const () as usize,
         20 => se_jit_unsupported as *const () as usize,
         21 => se_jit_call_nt_direct as *const () as usize,
+        22 => se_jit_hook as *const () as usize,
         _ => return None,
     };
     Some(ptr as u64)

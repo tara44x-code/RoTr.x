@@ -1816,7 +1816,7 @@ static void CloseThreadpoolTimer_(CPU *c)
     pthread_mutex_lock(&t->m); t->closing = 1; t->armed = 0; pthread_cond_broadcast(&t->cv); pthread_mutex_unlock(&t->m);
     RETV();                                               /* the thread exits on its own; t is leaked */
 }
-static void GetTickCount64_(CPU *c) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); RET((uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000); }
+static void GetTickCount64_(CPU *c) { RET(w64_guest_ns() / 1000000ull); }
 static void GetCurrentProcessorNumber_(CPU *c) { int n = sched_getcpu(); RET(n < 0 ? 0 : (uint32_t)n); }
 static void FlushProcessWriteBuffers_(CPU *c) { __atomic_thread_fence(__ATOMIC_SEQ_CST); RETV(); }
 static void GetCurrentPackageId_(CPU *c) { RET(15700); }            /* APPMODEL_ERROR_NO_PACKAGE */
@@ -2426,9 +2426,44 @@ uint64_t w64_qpc(void)
     if (!t0) t0 = n;
     return (n - t0) / 100 + 36000000000ull;
 }
-static void QueryPerformanceCounter_(CPU *c) { wr64(A(0), w64_qpc()); RET(1); }
+/* RoTr.x speed-v1: guest-visible clock with a scale (speedhack / slow motion).
+ * Continuous when the scale changes: elapsed real time since the last change
+ * is multiplied and added to the guest time at that change. Runtime-internal
+ * timing (FPS cap, waits) keeps using the real clock. */
+volatile float w64_time_scale = 1.0f;
+static pthread_mutex_t g_ts_mu = PTHREAD_MUTEX_INITIALIZER;
+uint64_t w64_guest_ns(void)
+{
+    static uint64_t base_real, base_guest;
+    static float cur = 1.0f;
+    static int init;
+    uint64_t now = w64_now_ns();
+    float f = w64_time_scale;
+    if (f == 1.0f && cur == 1.0f && !init) return now;   /* never scaled: zero cost */
+    pthread_mutex_lock(&g_ts_mu);
+    if (!init) { init = 1; base_real = now; base_guest = now; cur = 1.0f; }
+    if (f != cur) {
+        base_guest += (uint64_t)((double)(now - base_real) * cur);
+        base_real = now;
+        cur = f;
+    }
+    uint64_t g = base_guest + (uint64_t)((double)(now - base_real) * cur);
+    static uint64_t last_out;
+    if (g < last_out) g = last_out;                         /* never run backwards */
+    last_out = g;
+    pthread_mutex_unlock(&g_ts_mu);
+    return g;
+}
+static uint64_t guest_qpc(void)
+{
+    static uint64_t t0;
+    uint64_t n = w64_guest_ns();
+    if (!t0) t0 = n;
+    return (n - t0) / 100 + 36000000000ull;
+}
+static void QueryPerformanceCounter_(CPU *c) { wr64(A(0), guest_qpc()); RET(1); }
 static void QueryPerformanceFrequency_(CPU *c) { wr64(A(0), 10000000ull); RET(1); }
-static void GetTickCount_(CPU *c) { RET((uint32_t)(w64_now_ns() / 1000000ull)); }
+static void GetTickCount_(CPU *c) { RET((uint32_t)(w64_guest_ns() / 1000000ull)); }
 static void GetSystemTimeAsFileTime_(CPU *c) { wr64(A(0), filetime_now()); RETV(); }
 
 static void ft_to_st(uint64_t ft, uint64_t st)

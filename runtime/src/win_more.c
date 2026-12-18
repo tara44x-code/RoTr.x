@@ -159,7 +159,8 @@ static void CopyFileTime_(CPU *c) { if (A(0) && A(1)) memcpy(AP(1), AP(0), 8); R
 static void TzLocalToSystem_(CPU *c) { if (A(1) && A(2)) memcpy(AP(2), AP(1), 16); RET(1); }
 
 /* ------------------------------------------------------------------ libraries with nothing behind them */
-static void timeGetTime_(CPU *c) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); RET((uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000)); }
+extern uint64_t w64_guest_ns(void); /* k32_sync.c speed-v1 */
+static void timeGetTime_(CPU *c) { RET((uint32_t)(w64_guest_ns() / 1000000ull)); }
 static void ret0(CPU *c) { RET(0); }
 static void mmsys_err(CPU *c) { RET(2); }                 /* MMSYSERR_BADDEVICEID */
 /* GetDeviceCaps: a 96-DPI display of the screen size (physical size in mm to match, so a DPI

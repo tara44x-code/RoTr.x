@@ -223,6 +223,11 @@ int w64_jit_setup(const char *userdir)
     snprintf(cdir, sizeof cdir, "%s/aot_cache", userdir && *userdir ? userdir : ".");
     mkdir(cdir, 0777);
     w64_jit_set_eh_hook((void *)(uintptr_t)w64_jit_eh_call);
+    /* RoTr.x hooks-v1: register trainer hook sites before the AOT compiles */
+    {
+        extern void rotrx_hooks_setup(uint64_t base, size_t size) __attribute__((weak));
+        if (rotrx_hooks_setup) rotrx_hooks_setup(g_mods[0].base, (size_t)g_mods[0].size);
+    }
     if (w64_jit_init(g_mods[0].base, (const uint8_t *)(uintptr_t)g_mods[0].base,
                      (size_t)g_mods[0].size, cdir) != 0) {
         w64_log("[jit] w64_jit_init failed");

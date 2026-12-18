@@ -2226,6 +2226,18 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             return Ok(true);
         }
 
+        // RoTr.x hooks-v1: trainer callback before a hooked guest instruction.
+        // Guest state goes to the SeCpu struct, the callback may read registers
+        // and write guest memory, then state is reloaded and the original
+        // instruction is lowered unchanged below.
+        if crate::is_hook_pc(pc) {
+            self.flush_state_to_cpu();
+            let fn_addr = self.helper_ptr(HelperId::Hook);
+            let pc_v = self.b.ins().iconst(types::I64, pc as i64);
+            self.b.ins().call_indirect(self.sig_tail_guest, fn_addr, &[self.cpu, pc_v]);
+            self.load_state_from_cpu();
+        }
+
         let m = ins.mnemonic();
         match m {
             Mnemonic::Nop | Mnemonic::Fnop | Mnemonic::Prefetcht0 | Mnemonic::Prefetcht1

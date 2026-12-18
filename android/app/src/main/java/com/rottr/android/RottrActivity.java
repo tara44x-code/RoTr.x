@@ -324,6 +324,11 @@ public class RottrActivity extends SDLActivity {
     static native int nativeTrDamage(int on, float mult);
     static native int nativeTrItemsWalk(int slot, int value);
     static native long[] nativeTrHpStatus();
+    // RoTr.x hooks-v1 / speed-v1
+    static native void nativeHookEnable(int id, int on, float param);
+    static native int nativeHooksFound();
+    static native long[] nativeHookStatus(int id);
+    static native void nativeSetTimeScale(float scale);
     private TrainerPanel trainerPanel;
     private TextView trainerBtn;
 

@@ -234,6 +234,41 @@ pub unsafe extern "C" fn w64_jit_set_eh_hook(eh_call_fn: *mut c_void) {
     memory::EH_CALL_HOOK.store(eh_call_fn, Ordering::Release);
 }
 
+/// RoTr.x hooks-v1: guest instruction addresses that get a trainer callback
+/// before they execute. Set once by `w64_jit_set_hooks` before `w64_jit_init`;
+/// part of the disk-cache key so hooked and unhooked code never mix.
+static HOOK_PCS: std::sync::RwLock<Vec<u64>> = std::sync::RwLock::new(Vec::new());
+
+pub(crate) fn is_hook_pc(pc: u64) -> bool {
+    match HOOK_PCS.read() {
+        Ok(v) => !v.is_empty() && v.binary_search(&pc).is_ok(),
+        Err(_) => false,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn w64_jit_set_hooks(pcs: *const u64, n: usize, cb: *mut c_void) -> i32 {
+    let mut v: Vec<u64> = if pcs.is_null() || n == 0 { Vec::new() } else { core::slice::from_raw_parts(pcs, n).to_vec() };
+    v.sort_unstable();
+    v.dedup();
+    let count = v.len();
+    if let Ok(mut w) = HOOK_PCS.write() { *w = v; }
+    memory::HOOK_FN.store(cb, Ordering::Release);
+    rlog!("[aot] hooks-v1 set {count} guest hook(s)");
+    count as i32
+}
+
+fn hooks_cache_tag() -> String {
+    match HOOK_PCS.read() {
+        Ok(v) if !v.is_empty() => {
+            let mut bytes = Vec::with_capacity(v.len() * 8);
+            for pc in v.iter() { bytes.extend_from_slice(&pc.to_le_bytes()); }
+            format!("h{}", sha256::sha256_hex_prefix(&bytes, 4))
+        }
+        _ => String::new(),
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn w64_jit_init(
     image_base: u64,
@@ -272,7 +307,7 @@ pub unsafe extern "C" fn w64_jit_init(
             }
         }
     }
-    let pe_sha16 = sha256::sha256_hex_prefix(hash_slice, 8);
+    let pe_sha16 = format!("{}{}", sha256::sha256_hex_prefix(hash_slice, 8), hooks_cache_tag());
 
     eng.nt_table.clear();
     let cache_dir_str = if !cache_dir.is_null() {

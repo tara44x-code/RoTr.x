@@ -97,6 +97,21 @@ before delivery, and honesty about what was only tested on the host and not on t
   damage = for flag==0 actors scale each hp drop x5; rescan every ~12 s. Ammo, resources, coins scan as
   int16; resources lock walks the item list and sets every count to 999 (TR_MAX_LOCK 512).
   Owner's rotrx.9 report: int32 scans never converged (2.4 M results) = wrong width.
+- hooks-v1 (rotrx.13): FLiNG/CE-style cheats inside the AOT. `jit/src/lower.rs` `lower_insn` emits
+  flush -> call `HelperId::Hook` (22, `se_jit_hook` in memory.rs) -> reload before any guest pc in the hook
+  set (`w64_jit_set_hooks`, lib.rs; sorted Vec + binary search). The hook set is part of the disk-cache key
+  (`<sha16>h<sha8 of pcs>`), so the first launch after adding hooks recompiles once.
+  `runtime/src/w64_jit.c` calls weak `rotrx_hooks_setup(base,size)` before `w64_jit_init`;
+  `android/native/rotrx_hooks.c` finds the CE table byte patterns in the mapped exe (god at the
+  `mov rax,[rcx+2A8]` start, ammo `movzx eax,[r8+0C]`, items pattern+18 `movzx eax,[rax+0C]`, skill
+  `mov ebx,[rax+44]`, reload `mov ecx,[rdi+588]`) and does the scripts' data writes in the callback
+  (registers from SeCpu r[16], identity memory). Damage x5 shares the god site (enemies = flag 0,
+  per-H last-hp table). Host test `tests/test_rotrx_hooks.c` in CI. Rust not compiled locally (no
+  crates offline): CI is the compile check.
+- speed-v1: `w64_guest_ns()` in k32_sync.c scales the guest-visible clock (QPC, GetTickCount(64),
+  timeGetTime) by `w64_time_scale`, continuous and monotonic; runtime-internal timing stays real.
+- Panel (rotrx.13): toggles for god, damage x5, ammo 999, no reload, items 999, skill 99, speed x2,
+  slow x0.5; coins remain a manual word search. Report starts with per-hook found/hits/writes.
 - `Updater.java` (`updater-v1`): quiet check on launcher start, manual check from the updates row.
   Reads `version.json` from our release, downloads `RoTr.x.apk`, checks SHA-256, installs in place
   with PackageInstaller (`REQUEST_INSTALL_PACKAGES`). Upstream updates are never checked.
@@ -105,6 +120,7 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.13: hooks-v1 + speed-v1, panel of toggles.
 - 0.2.0-rotrx.12: trainer-v5 after the owner's rotrx.11 report (aob=match, offsets 2A8/28/2C4 confirmed, but
   all 45 "actors" were static tables inside the exe image, max 122, hp garbage; safety refused god, nothing
   crashed). Now: P inside the exe image is skipped; the float at H+0x2C only has to be sane (0..max+1),

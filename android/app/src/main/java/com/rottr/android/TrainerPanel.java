@@ -37,12 +37,14 @@ final class TrainerPanel extends FrameLayout {
     private static final class Cheat {
         final int slot, kind; final String title, help; final double lockValue; final int lockMode;
         int type = T_INT; boolean walkItems;
+        int hookId = -1; float param = 0f;
         TextView status; boolean busy, locked;
         Cheat(int slot, int kind, String title, String help, int lockMode, double lockValue) {
             this.slot = slot; this.kind = kind; this.title = title; this.help = help;
             this.lockMode = lockMode; this.lockValue = lockValue;
         }
         Cheat word() { type = T_WORD; return this; }
+        Cheat hook(int id, float p) { hookId = id; param = p; return this; }
         Cheat items() { walkItems = true; return this; }
     }
 
@@ -65,25 +67,19 @@ final class TrainerPanel extends FrameLayout {
         dens = a.getResources().getDisplayMetrics().density;
         // trainer-v3: data layout from the owner's CE table (health component,
         // 16-bit item counts). Auto cheats first, guided searches after.
+        // hooks-v1: FLiNG-style toggles. The AOT compiler calls our code at the
+        // same instructions the owner's CE table hooks (found by byte pattern).
+        // Kinds: 4 = hook toggle, 5 = game speed. Coins stay a manual search.
         cheats = new Cheat[]{
-            new Cheat(6, 2, "❤️ دم لا نهائي (تلقائي)",
-                "دوس «تشغيل» وانت باللعب (مو بالقائمة)، وبعدين انضرب مرة وحدة: يتأكد منها إنها لارا ومن هناك يرجّع دمها كامل وحده.",
-                LOCK_VALUE, 0),
-            new Cheat(7, 3, "💥 دمج عالي x5 (تلقائي)",
-                "دوس «تشغيل» وبعدين قاتل. كل ضربة على العدو تنقّص دمه 5 أضعاف. يحدّث الأعداء وحده كل كم ثانية.",
-                LOCK_VALUE, 0),
-            new Cheat(1, 1, "🔫 ذخيرة (999)",
-                "اكتب عدد الأسهم أو الطلقات اللي يبين ودوس «بحث». ارمي وحدة واكتب العدد الجديد ودوس «تالي». "
-                + "لما يصير «تكدر تفعّل» دوس «تفعيل».",
-                LOCK_VALUE, 999).word(),
-            new Cheat(2, 1, "🪵 كل الموارد (999)",
-                "افتح الحقيبة، اكتب عدد مورد واحد (مثلاً الخشب) ودوس «بحث». اجمع أو اصرف منه، اكتب العدد الجديد ودوس «تالي». "
-                + "«تفعيل» يخليه 999 ويدور على باقي الموارد اللي بنفس القائمة ويخليها 999 هم.",
-                LOCK_VALUE, 999).word().items(),
-            new Cheat(3, 1, "⭐ نقاط المهارات (99)",
-                "من شاشة المهارات اكتب عدد النقاط ودوس «بحث». لما يتغير العدد اكتب الجديد ودوس «تالي». «تفعيل» يخليها 99.",
-                LOCK_VALUE, 99),
-            new Cheat(5, 1, "💰 عملات (9999)",
+            new Cheat(-1, 4, "❤️ دم لا نهائي", "تشغيل وإطفاء بس. يشتغل أول ما اللعبة تفحص دم لارا.", LOCK_VALUE, 0).hook(0, 0f),
+            new Cheat(-1, 4, "💥 دمج عالي x5", "كل ضربة على العدو تنقّص دمه 5 أضعاف.", LOCK_VALUE, 0).hook(5, 5f),
+            new Cheat(-1, 4, "🔫 ذخيرة لا نهائية (999)", "عدد الأسهم والطلقات يبقى 999.", LOCK_VALUE, 0).hook(1, 0f),
+            new Cheat(-1, 4, "🔁 بدون تعبئة", "مخزن السلاح ما يخلص.", LOCK_VALUE, 0).hook(4, 0f),
+            new Cheat(-1, 4, "🪵 موارد لا نهائية (999)", "يشتغل لما اللعبة تقرا الموارد، مثلاً لما تفتح الحقيبة أو تصنع شي.", LOCK_VALUE, 0).hook(2, 0f),
+            new Cheat(-1, 4, "⭐ نقاط مهارات (99)", "يشتغل لما تفتح شاشة المهارات.", LOCK_VALUE, 0).hook(3, 0f),
+            new Cheat(-1, 5, "⚡ سرعة اللعب x2", "اللعبة كلها تمشي أسرع.", LOCK_VALUE, 0).hook(-1, 2.0f),
+            new Cheat(-1, 5, "🐢 إبطاء اللعب x0.5", "اللعبة كلها تمشي أبطأ.", LOCK_VALUE, 0).hook(-1, 0.5f),
+            new Cheat(5, 1, "💰 عملات (9999) · بحث يدوي",
                 "اكتب عدد العملات ودوس «بحث». صرف أو اجمع، اكتب الجديد ودوس «تالي». «تفعيل» يخليها 9999.",
                 LOCK_VALUE, 9999).word(),
         };
@@ -170,7 +166,7 @@ final class TrainerPanel extends FrameLayout {
         LinearLayout.LayoutParams wide2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
         wide2.topMargin = dp(6);
         left.addView(btn("✕ إغلاق", v -> hide()), wide2);
-        TextView soon = text("⚡ السرعة و🐢 الإبطاء: بالمرحلة الجاية.",
+        TextView soon = text("الغشّات تشتغل من داخل كود اللعبة مثل FLiNG.",
                 11f, Color.rgb(200, 180, 190), false);
         soon.setPadding(0, dp(8), 0, 0);
         left.addView(soon);
@@ -197,6 +193,19 @@ final class TrainerPanel extends FrameLayout {
         card.addView(help);
         LinearLayout row = new LinearLayout(act);
         row.setOrientation(LinearLayout.HORIZONTAL);
+        if (c.kind == 4 || c.kind == 5) {
+            addBtn(row, "▶ تشغيل", v -> hookOn(c));
+            addBtn(row, "⏹ إيقاف", v -> hookOff(c));
+            card.addView(row);
+            c.status = text(c.kind == 5 || hookFound(c) ? "الحالة: مو مفعّل" : "الحالة: ⚠ هالغشّة ما انلكت بنسختك من اللعبة",
+                    12.5f, Color.rgb(170, 160, 170), true);
+            c.status.setPadding(0, dp(4), 0, 0);
+            card.addView(c.status);
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hlp.bottomMargin = dp(8);
+            card.setLayoutParams(hlp);
+            return card;
+        }
         if (c.kind == 2 || c.kind == 3) {
             addBtn(row, "▶ تشغيل", v -> autoOn(c));
             addBtn(row, "⏹ إيقاف", v -> autoOff(c));
@@ -320,6 +329,37 @@ final class TrainerPanel extends FrameLayout {
         setStatus(c, "مو مفعّل", Color.rgb(170, 160, 170));
     }
 
+    private boolean hookFound(Cheat c) {
+        try { return (RottrActivity.nativeHooksFound() & (1 << c.hookId)) != 0; } catch (Throwable t) { return false; }
+    }
+
+    private void hookOn(Cheat c) {
+        if (c.kind == 5) {
+            // one speed at a time: switching speeds turns the other card off
+            for (Cheat o : cheats) if (o != c && o.kind == 5 && o.locked) { o.locked = false; setStatus(o, "مو مفعّل", Color.rgb(170, 160, 170)); }
+            RottrActivity.nativeSetTimeScale(c.param);
+            c.locked = true;
+            setStatus(c, "✅ شغّال (x" + c.param + ")", Color.rgb(120, 235, 150));
+            Log.i("ROTTRRecomp", "rotrx speed-v1 scale=" + c.param);
+            return;
+        }
+        if (!hookFound(c)) {
+            setStatus(c, "⚠ ما انلكت بنسختك من اللعبة، دوس 🧪 ودزلي التقرير", Color.rgb(255, 160, 120));
+            return;
+        }
+        RottrActivity.nativeHookEnable(c.hookId, 1, c.param);
+        c.locked = true;
+        Log.i("ROTTRRecomp", "rotrx hooks-v1 on id=" + c.hookId);
+        refreshStatus(c);
+    }
+
+    private void hookOff(Cheat c) {
+        if (c.kind == 5) RottrActivity.nativeSetTimeScale(1.0f);
+        else RottrActivity.nativeHookEnable(c.hookId, 0, c.param);
+        c.locked = false;
+        setStatus(c, "مو مفعّل", Color.rgb(170, 160, 170));
+    }
+
     private void autoOn(Cheat c) {
         work(c, c.kind == 2 ? "دا أدور على لارا…" : "دا أدور على الأعداء…",
                 () -> c.kind == 2 ? RottrActivity.nativeTrGod(1) : RottrActivity.nativeTrDamage(1, 5f),
@@ -343,6 +383,15 @@ final class TrainerPanel extends FrameLayout {
 
     private void refreshStatus(Cheat c) {
         if (!c.locked || c.busy) return;
+        if (c.kind == 5) return;
+        if (c.kind == 4) {
+            long[] h;
+            try { h = RottrActivity.nativeHookStatus(c.hookId); } catch (Throwable t) { return; }
+            if (h == null) return;
+            if (h[1] == 0) setStatus(c, "⏳ شغّال، ينتظر اللعبة توصل لهالجزء", Color.rgb(255, 210, 120));
+            else setStatus(c, "✅ شغّال · اللعبة مرّت " + h[1] + " مرة · غيّر " + h[2], Color.rgb(120, 235, 150));
+            return;
+        }
         if (c.kind == 2 || c.kind == 3) {
             long[] h;
             try { h = RottrActivity.nativeTrHpStatus(); } catch (Throwable t) { return; }
@@ -374,7 +423,16 @@ final class TrainerPanel extends FrameLayout {
         new Thread(() -> {
             String r;
             try { r = RottrActivity.nativeTrReport(names); } catch (Throwable t) { r = "report failed: " + t; }
-            r = "RoTr.x " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n" + r;
+            StringBuilder hk = new StringBuilder("hooks-v1 found=0x");
+            try {
+                hk.append(Integer.toHexString(RottrActivity.nativeHooksFound()));
+                String[] hn = {"god", "ammo", "items", "skill", "reload", "damage"};
+                for (int id = 0; id < hn.length; id++) {
+                    long[] h = RottrActivity.nativeHookStatus(id);
+                    hk.append("\n  ").append(hn[id]).append(" found=").append(h[0]).append(" hits=").append(h[1]).append(" writes=").append(h[2]);
+                }
+            } catch (Throwable t) { hk.append(" error ").append(t); }
+            r = "RoTr.x " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n" + hk + "\n" + r;
             final String rep = r;
             ui.post(() -> showReport(rep));
         }, "rotrx-report").start();
