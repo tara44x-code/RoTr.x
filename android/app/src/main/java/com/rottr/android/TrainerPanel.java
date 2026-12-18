@@ -67,7 +67,7 @@ final class TrainerPanel extends FrameLayout {
         // 16-bit item counts). Auto cheats first, guided searches after.
         cheats = new Cheat[]{
             new Cheat(6, 2, "❤️ دم لا نهائي (تلقائي)",
-                "دوس «تشغيل» وانت باللعب (مو بالقائمة). يلكه لارا وحده ويرجّع دمها كامل كل ما ينقص.",
+                "دوس «تشغيل» وانت باللعب (مو بالقائمة)، وبعدين انضرب مرة وحدة: يتأكد منها إنها لارا ومن هناك يرجّع دمها كامل وحده.",
                 LOCK_VALUE, 0),
             new Cheat(7, 3, "💥 دمج عالي x5 (تلقائي)",
                 "دوس «تشغيل» وبعدين قاتل. كل ضربة على العدو تنقّص دمه 5 أضعاف. يحدّث الأعداء وحده كل كم ثانية.",
@@ -348,10 +348,12 @@ final class TrainerPanel extends FrameLayout {
             try { h = RottrActivity.nativeTrHpStatus(); } catch (Throwable t) { return; }
             if (h == null) return;
             if (c.kind == 2) {
-                if (h[3] == 0) setStatus(c, "⏳ شغّال بس بعده ما لكه لارا، امشي شوية بالمرحلة", Color.rgb(255, 210, 120));
-                else setStatus(c, "✅ لكه لارا · رجّع الدم " + h[4] + " مرة", Color.rgb(120, 235, 150));
+                // trainer-v5: h[3] > 0 confirmed Lara, < 0 = candidates waiting for a hit
+                if (h[3] > 0) setStatus(c, "✅ لكه لارا · رجّع الدم " + h[4] + " مرة", Color.rgb(120, 235, 150));
+                else if (h[3] < 0) setStatus(c, "⏳ جاهز، انضرب مرة وحدة حتى يتأكد من لارا (" + (-h[3]) + " احتمال)", Color.rgb(255, 210, 120));
+                else setStatus(c, "⏳ بعده ما لكه شي، امشي شوية بالمرحلة", Color.rgb(255, 210, 120));
             } else {
-                long enemies = h[2] - h[3];
+                long enemies = h[2] - Math.abs(h[3]);
                 if (enemies <= 0) setStatus(c, "⏳ شغّال، ماكو أعداء قريبين هسه", Color.rgb(255, 210, 120));
                 else setStatus(c, "✅ " + enemies + " عدو · ضاعف " + h[5] + " ضربة", Color.rgb(120, 235, 150));
             }

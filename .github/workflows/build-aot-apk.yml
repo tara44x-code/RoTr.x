@@ -320,7 +320,7 @@ jobs:
           grep -m1 -F 'rotrx trainer-v3 auto kind=' /tmp/dex.strings
           grep -m1 -F 'struct: aob=' /tmp/libmain.strings
           grep -m1 -F 'rotrx ambient-v1 armed' /tmp/dex.strings
-          grep -m1 -F 'RoTr.x trainer-v1 report' /tmp/libmain.strings
+          grep -m1 -F 'RoTr.x trainer report (v5)' /tmp/libmain.strings
           ! grep -q -i 'rinto02' /tmp/dex.strings
           APK="$APK" python3 -c "import os,sys,zipfile; d=zipfile.ZipFile(os.environ['APK']).read('resources.arsc'); sys.exit(1 if (b'Rinto02' in d or 'Rinto02'.encode('utf-16-le') in d) else 0)"
           echo "rotrx markers ok"

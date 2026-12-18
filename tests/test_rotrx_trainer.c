@@ -93,7 +93,7 @@ int main(void)
     /* ---- report ---- */
     const char *names[8] = { "ammo", "health" };
     char *r = tr_report(names);
-    CHECK(r && strstr(r, "trainer-v1 report") && strstr(r, "[1] health"));
+    CHECK(r && strstr(r, "trainer report (v5)") && strstr(r, "[1] health"));
     printf("report bytes: %zu\n", strlen(r));
     free(r);
 
@@ -116,8 +116,8 @@ int main(void)
         int pl = 0;
         int na = tr_actors_scan(&pl);
         printf("actors=%d players=%d\n", na, pl);
-        CHECK(pl == 1 && na >= 2);
-        CHECK(tr_god(1) == 1);
+        CHECK(pl >= 1 && na >= 2);
+        CHECK(tr_god(1) >= 1);
         v = 35; f = 35.f; memcpy(H + 0x28, &v, 4); memcpy(H + 0x2C, &f, 4);   /* Lara hit */
         sleep_ms(200);
         memcpy(&v, H + 0x28, 4); memcpy(&f, H + 0x2C, 4);

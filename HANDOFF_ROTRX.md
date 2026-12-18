@@ -105,6 +105,12 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.12: trainer-v5 after the owner's rotrx.11 report (aob=match, offsets 2A8/28/2C4 confirmed, but
+  all 45 "actors" were static tables inside the exe image, max 122, hp garbage; safety refused god, nothing
+  crashed). Now: P inside the exe image is skipped; the float at H+0x2C only has to be sane (0..max+1),
+  not equal; god watches up to 64 player candidates and heals only one that takes a real hit
+  (`confirmed`, kept across rescans with `banned`). Report header "RoTr.x trainer report (v5)", actors
+  marked LARA / player? / enemy.
 - 0.2.0-rotrx.11: trainer-v4 after the owner's first run (god counter kept rising without damage, then the
   game exited when he touched the ammo card): hp must be > 0 (0 == 0.0f matched zeroed memory), god only
   with 1-2 player matches, damage only with <= 200 enemies, actors whose value no longer mirrors or that

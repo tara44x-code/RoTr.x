@@ -522,7 +522,7 @@ char *tr_report(const char *const *names)
         total += g_reg[i].end - g_reg[i].start;
         if (strstr(g_reg[i].name, "w64heap")) arena += g_reg[i].end - g_reg[i].start;
     }
-    sbf(&b, "RoTr.x trainer-v1 report (v2)\nexe 0x%llx-0x%llx regions=%d mapped=%llu MB arena=%llu MB\n",
+    sbf(&b, "RoTr.x trainer report (v5)\nexe 0x%llx-0x%llx regions=%d mapped=%llu MB arena=%llu MB\n",
         (unsigned long long)g_exe_lo, (unsigned long long)g_exe_hi, g_nreg,
         (unsigned long long)(total >> 20), (unsigned long long)(arena >> 20));
     pthread_mutex_unlock(&g_mu);
@@ -600,7 +600,7 @@ static uint64_t aob_find(const uint8_t *pat, const uint8_t *mask, size_t n)
     return hit;
 }
 
-typedef struct { uint64_t p, h; int32_t max; int player; int32_t last; int writes, banned; int64_t win_t; } tr_actor;
+typedef struct { uint64_t p, h; int32_t max; int player; int32_t last; int writes, banned, confirmed; int64_t win_t; } tr_actor;
 static struct {
     int32_t off_hc, off_hp, off_max, off_flagp, off_flag; /* 0x2A8 0x28 0x2C4 0x8 0x20 */
     int ready, aob_ok;
@@ -656,6 +656,9 @@ static int hp_run(uint64_t s, uint64_t e, void *vctx)
         if (rd(c, x->buf, want)) { want = n; if (rd(c, x->buf, n)) continue; }
         for (size_t i = 0; i + over <= want; i += 8) {
             uint64_t h; int32_t mx;
+            /* trainer-v5: static tables inside the exe image matched (owner's
+             * rotrx.11 report: every hit was 0x141..., max 122) */
+            if (c + i >= g_exe_lo && c + i < g_exe_hi) continue;
             memcpy(&mx, x->buf + i + g_hp.off_max, 4);
             if (mx < 10 || mx > 100000) continue;
             memcpy(&h, x->buf + i + g_hp.off_hc, 8);
@@ -668,7 +671,10 @@ static int hp_run(uint64_t s, uint64_t e, void *vctx)
             memcpy(&fp, hb + g_hp.off_flagp, 8);
             /* trainer-v4: hp 0 (+ 0.0f) matched any zeroed memory and the
              * owner's run healed random data; demand a live, mirrored value */
-            if (hp <= 0 || hp > mx || hf != (float)hp) continue;
+            /* trainer-v5: the game reads only the int at +0x28 (movd/cvtdq2ps);
+             * the float at +0x2C is what the CE script also writes, not a
+             * guaranteed mirror, so only ask it to be a sane float. */
+            if (hp <= 0 || hp > mx || !(hf >= 0.0f && hf <= (float)mx + 1.0f)) continue;
             if ((fp & 3) || fp < 0x10000 || fp > 0x7fffffffffffull) continue;
             int32_t flag;
             if (rd(fp + (uint64_t)g_hp.off_flag, &flag, 4)) continue;
@@ -686,6 +692,10 @@ int tr_actors_scan(int *np)
 {
     if (!g_hp.ready) tr_struct_probe();
     tr_regions_refresh();
+    /* trainer-v5: keep what we learned (confirmed Lara, banned junk) across rescans */
+    static tr_actor prev[1024];
+    int nprev = g_hp.nact;
+    memcpy(prev, g_hp.act, sizeof(tr_actor) * (size_t)nprev);
     hp_ctx x = { malloc(TR_CHUNK + 0x400), 0 };
     for (int i = 0; i < g_nreg && x.buf; i++) for_resident(g_reg[i].start, g_reg[i].end, hp_run, &x);
     free(x.buf);
@@ -697,6 +707,13 @@ int tr_actors_scan(int *np)
         if (dup) continue;
         g_hp.act[n++] = g_hp.act[i];
         if (g_hp.act[i].player) pl++;
+    }
+    for (int i = 0; i < n; i++) {
+        g_hp.act[i].confirmed = 0; g_hp.act[i].banned = 0; g_hp.act[i].writes = 0; g_hp.act[i].win_t = 0;
+        for (int j = 0; j < nprev; j++) if (prev[j].h == g_hp.act[i].h) {
+            g_hp.act[i].confirmed = prev[j].confirmed; g_hp.act[i].banned = prev[j].banned;
+            break;
+        }
     }
     g_hp.nact = n; g_hp.nplayer = pl; g_hp.scans++;
     if (np) *np = pl;
@@ -729,16 +746,25 @@ static void *hp_main(void *arg)
         /* trainer-v4 safety: more than 2 "players" means the match is not
          * Lara -> heal nobody; an actor whose value keeps dropping right
          * after our write is not health -> ban it. */
-        int god_ok = g_hp.nplayer >= 1 && g_hp.nplayer <= 2;
+        int nconf = 0;
+        for (int i = 0; i < g_hp.nact; i++) if (g_hp.act[i].confirmed && !g_hp.act[i].banned) nconf++;
+        int god_ok = nconf >= 1 && nconf <= 2;
         for (int i = 0; i < g_hp.nact; i++) {
             tr_actor *A = &g_hp.act[i];
             if (A->banned) continue;
             int32_t hp; float hf;
             if (rd(A->h + (uint64_t)g_hp.off_hp, &hp, 4) || rd(A->h + (uint64_t)g_hp.off_hp + 4, &hf, 4)) { A->banned = 1; continue; }
-            if (hp < 0 || hp > A->max || hf != (float)hp) { A->banned = 1; continue; } /* no longer a health pair */
+            if (hp < 0 || hp > A->max || !(hf >= 0.0f && hf <= (float)A->max + 1.0f)) { A->banned = 1; continue; }
             if (now_ms - A->win_t > 3000) { A->win_t = now_ms; A->writes = 0; }
             if (A->player) {
-                if (g_hp.god_on && god_ok && hp < A->max) {
+                /* trainer-v5: a player candidate becomes Lara only after it
+                 * takes a real hit (drop of 1..max) while god mode waits */
+                if (!A->confirmed && g_hp.god_on && hp < A->last && A->last - hp <= A->max) {
+                    A->confirmed = 1;
+                    nconf++;
+                    god_ok = nconf >= 1 && nconf <= 2;
+                }
+                if (g_hp.god_on && god_ok && A->confirmed && hp < A->max) {
                     if (++A->writes > 15) { A->banned = 1; g_hp.banned++; continue; }
                     hp_write(A->h, A->max); g_hp.god_writes++; hp = A->max;
                 }
@@ -776,7 +802,7 @@ int tr_god(int on)
     int pl = 0;
     tr_actors_scan(&pl);
     if (ok == 0) { pthread_mutex_unlock(&g_mu); return -1; }
-    if (pl > 2) { pthread_mutex_unlock(&g_mu); return -2; }      /* trainer-v4: ambiguous, write nothing */
+    if (pl > 64) { pthread_mutex_unlock(&g_mu); return -2; }     /* trainer-v5: watch up to 64, heal only the one that gets hit */
     g_hp.god_on = 1;
     pthread_mutex_unlock(&g_mu);
     hp_thread();
@@ -803,7 +829,9 @@ int tr_damage(int on, float mult)
 void tr_hp_status(int64_t out[8])
 {
     pthread_mutex_lock(&g_mu);
-    out[0] = g_hp.god_on; out[1] = g_hp.dmg_on; out[2] = g_hp.nact; out[3] = g_hp.nplayer;
+    int conf = 0;
+    for (int i = 0; i < g_hp.nact; i++) if (g_hp.act[i].confirmed && !g_hp.act[i].banned) conf++;
+    out[0] = g_hp.god_on; out[1] = g_hp.dmg_on; out[2] = g_hp.nact; out[3] = conf ? conf : (g_hp.nplayer ? -g_hp.nplayer : 0);
     out[4] = g_hp.god_writes; out[5] = g_hp.dmg_hits; out[6] = g_hp.scans; out[7] = g_hp.aob_ok;
     pthread_mutex_unlock(&g_mu);
 }
@@ -860,7 +888,7 @@ void tr_report_struct(char *out, size_t n)
         int32_t hp = -1; rd(A->h + (uint64_t)g_hp.off_hp, &hp, 4);
         used += (size_t)snprintf(out + used, n - used, "\n  actor P=0x%llx H=0x%llx hp=%d max=%d %s%s",
                                  (unsigned long long)A->p, (unsigned long long)A->h, hp, A->max,
-                                 A->player ? "PLAYER" : "enemy", A->banned ? " banned" : "");
+                                 A->player ? (A->confirmed ? "LARA" : "player?") : "enemy", A->banned ? " banned" : "");
     }
     pthread_mutex_unlock(&g_mu);
 }
