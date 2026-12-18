@@ -505,12 +505,16 @@ char *tr_report(const char *const *names)
         total += g_reg[i].end - g_reg[i].start;
         if (strstr(g_reg[i].name, "w64heap")) arena += g_reg[i].end - g_reg[i].start;
     }
-    sbf(&b, "RoTr.x trainer-v1 report\nexe 0x%llx-0x%llx regions=%d mapped=%llu MB arena=%llu MB\n",
+    sbf(&b, "RoTr.x trainer-v1 report (v2)\nexe 0x%llx-0x%llx regions=%d mapped=%llu MB arena=%llu MB\n",
         (unsigned long long)g_exe_lo, (unsigned long long)g_exe_hi, g_nreg,
         (unsigned long long)(total >> 20), (unsigned long long)(arena >> 20));
     for (int s = 0; s < TR_SLOTS; s++) {
         tr_slot *S = &g_slot[s];
         const char *nm = names && names[s] ? names[s] : "?";
+        if (!S->have && !S->nlock) {          /* trainer-v2: say it was never scanned */
+            if (names && names[s]) sbf(&b, "\n[%d] %s: no scan yet\n", s, nm);
+            continue;
+        }
         sbf(&b, "\n[%d] %s type=%s results=%lld locked=%d writes=%lld fail=%d\n", s, nm,
             S->type == TR_INT32 ? "int32" : "float", (long long)S->count, S->nlock,
             (long long)S->lock_writes, S->lock_fail);

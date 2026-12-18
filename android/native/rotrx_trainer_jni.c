@@ -8,6 +8,13 @@ extern uint64_t w64_image_base, w64_image_size;
 
 #define F(name) Java_com_rottr_android_RottrActivity_##name
 
+/* trainer-v2: the exe is mapped after the trainer is created, so read its
+ * range at every call instead of once at init (v1 reported 0x0-0x0). */
+static void sync_exe(void)
+{
+    if (w64_image_base && w64_image_size) tr_set_exe_range(w64_image_base, w64_image_base + w64_image_size);
+}
+
 JNIEXPORT void JNICALL F(nativeTrInit)(JNIEnv *env, jclass c, jstring dir)
 {
     const char *d = (*env)->GetStringUTFChars(env, dir, NULL);
@@ -20,9 +27,9 @@ JNIEXPORT jlong JNICALL F(nativeTrFirstExact)(JNIEnv *e, jclass c, jint slot, ji
     if (w64_image_base && w64_image_size) tr_set_exe_range(w64_image_base, w64_image_base + w64_image_size);
     return tr_first_exact(slot, type, v);
 }
-JNIEXPORT jlong JNICALL F(nativeTrSnapshot)(JNIEnv *e, jclass c, jint slot) { return tr_snapshot(slot); }
-JNIEXPORT jlong JNICALL F(nativeTrNext)(JNIEnv *e, jclass c, jint slot, jint cmp, jdouble v) { return tr_next(slot, cmp, v); }
-JNIEXPORT jint JNICALL F(nativeTrLock)(JNIEnv *e, jclass c, jint slot, jint mode, jdouble v) { return tr_lock(slot, mode, v); }
+JNIEXPORT jlong JNICALL F(nativeTrSnapshot)(JNIEnv *e, jclass c, jint slot) { sync_exe(); return tr_snapshot(slot); }
+JNIEXPORT jlong JNICALL F(nativeTrNext)(JNIEnv *e, jclass c, jint slot, jint cmp, jdouble v) { sync_exe(); return tr_next(slot, cmp, v); }
+JNIEXPORT jint JNICALL F(nativeTrLock)(JNIEnv *e, jclass c, jint slot, jint mode, jdouble v) { sync_exe(); return tr_lock(slot, mode, v); }
 JNIEXPORT jint JNICALL F(nativeTrLockAddr)(JNIEnv *e, jclass c, jint slot, jint type, jlong a, jdouble v)
 { return tr_lock_addr(slot, type, (uint64_t)a, v); }
 JNIEXPORT void JNICALL F(nativeTrUnlock)(JNIEnv *e, jclass c, jint slot) { tr_unlock(slot); }
@@ -46,6 +53,7 @@ JNIEXPORT jstring JNICALL F(nativeTrReport)(JNIEnv *env, jclass c, jobjectArray 
         js[i] = (jstring)(*env)->GetObjectArrayElement(env, names, i);
         if (js[i]) nm[i] = (*env)->GetStringUTFChars(env, js[i], NULL);
     }
+    sync_exe();
     char *r = tr_report(nm);
     for (int i = 0; i < n && i < 8; i++) if (js[i]) (*env)->ReleaseStringUTFChars(env, js[i], nm[i]);
     jstring out = (*env)->NewStringUTF(env, r ? r : "");

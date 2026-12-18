@@ -96,6 +96,9 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.9: owner confirmed rotrx.8 runs like upstream (54-60 FPS). trainer-v2: exe range read at every
+  JNI call (v1 report said exe 0x0-0x0 because init runs before the exe is mapped); report marks unscanned
+  cheats. First owner report had no scans at all (results=0 everywhere).
 - 0.2.0-rotrx.8: rebased on tag v0.2.0; autotune upscale OFF (upstream default), marker rotrx_autotuned_v3.
   No hide-camera-stick / swipe-look (they came with modern-dxvk). Patch scripts were re-applied.
 - 0.2.0-rotrx.7: perf-v1 preset and one-time retune.
