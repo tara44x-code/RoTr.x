@@ -94,7 +94,7 @@ void rottr_apply_gfx_preset(const char *preset, int sw, int sh)
      * heavy effects 0, LOD 1) with Medium textures and 2x filtering, plus
      * AO and volumetric lighting off (see below).
      *              low balanced high perf */
-    struct { const char *n; uint32_t v[3]; } t[] = {
+    struct { const char *n; uint32_t v[4]; } t[] = {
         { "TextureQuality",         { 1, 2, 3, 1 } }, /* Medium / High / Very High */
         { "TextureFiltering",       { 2, 4, 4, 1 } }, /* 4x / 16x / 16x / 2x */
         { "LevelOfDetail",          { 1, 2, 3, 1 } },
