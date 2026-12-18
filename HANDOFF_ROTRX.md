@@ -52,6 +52,8 @@ before delivery, and honesty about what was only tested on the host and not on t
 - No upstream developer name in the UI: the repo row became "التحديثات"; MIT and third-party licence
   texts are in `assets/licenses/` behind the "التراخيص" row (required by the licences). CI fails if
   `Rinto02` appears in dex or resources.
+- `ambient-v1` (AmbientView + Launcher): background slow push-in (scale 1.0-1.08, 16 s, reverse, infinite),
+  snow with wind, rising crimson embers, moon glow pulse; paused in onPause.
 - Icon: the owner's hooded portrait, background cut out, round, transparent adaptive background.
 - About (Options page): only the developer line "المطور: مهند سات لنك 🤔", the updates row and the
   licences row. Location / help / about texts are no longer shown.
@@ -85,6 +87,7 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.6: looping launcher background effect.
 - 0.2.0-rotrx.5: trainer-v1 (guided scans + freeze + engine report).
 - 0.2.0-rotrx.4: start-up video, gyroscope camera/aim.
 - 0.2.0-rotrx.3: rebased on upstream `modern-dxvk` (v0.2.0 features), new icon, autotune, short About.

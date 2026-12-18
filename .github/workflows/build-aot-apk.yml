@@ -362,6 +362,7 @@ jobs:
           grep -m1 -F 'rotrx gyro-v1 on sens=' /tmp/dex.strings
           grep -m1 -F 'rotrx autotune-v1' /tmp/dex.strings
           grep -m1 -F 'rotrx trainer-v1 ready' /tmp/dex.strings
+          grep -m1 -F 'rotrx ambient-v1 armed' /tmp/dex.strings
           grep -m1 -F 'RoTr.x trainer-v1 report' /tmp/libmain.strings
           unzip -p "$APK" lib/arm64-v8a/libmain19.so | strings | grep -m1 -F 'RoTr.x trainer-v1 report'
           grep -m1 -F 'releases/download/latest/' /tmp/dex.strings

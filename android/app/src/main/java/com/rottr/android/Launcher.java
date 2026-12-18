@@ -1818,6 +1818,19 @@ public class Launcher extends Activity {
         bg.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(bg, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // RoTr.x ambient-v1: slow looping push-in on the key art + snow/embers/moon glow.
+        bgZoom = android.animation.ObjectAnimator.ofPropertyValuesHolder(bg,
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1.0f, 1.08f),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.0f, 1.08f),
+                android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_X, 0f, -dp(14)));
+        bgZoom.setDuration(16000);
+        bgZoom.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        bgZoom.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+        bgZoom.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        ambient = new AmbientView(this);
+        root.addView(ambient, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        android.util.Log.i("ROTTR", "rotrx ambient-v1 armed");
 
         // Exact metallic title sprite above one panel slot: the ice-glass
         // main menu, replaced in place by Graphics / Controls / Options
@@ -2320,13 +2333,19 @@ public class Launcher extends Activity {
         updateSettingButtons();
         if (play != null && importer == null) refresh();
         if (!updateChecked) { updateChecked = true; Updater.check(this, false); }
+        if (bgZoom != null) { if (bgZoom.isPaused()) bgZoom.resume(); else if (!bgZoom.isStarted()) bgZoom.start(); }
+        if (ambient != null) ambient.start();
         SharedPreferences tp = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (!tp.getBoolean(PREF_AUTOTUNED, false) && !tp.contains(PREF_RES)) applyRecommendedGfx(false);
         else if (!tp.getBoolean(PREF_AUTOTUNED, false)) tp.edit().putBoolean(PREF_AUTOTUNED, true).apply();
     }
     private static boolean updateChecked;
+    private android.animation.ObjectAnimator bgZoom;
+    private AmbientView ambient;
 
     @Override protected void onPause() {
+        if (bgZoom != null && bgZoom.isRunning()) bgZoom.pause();
+        if (ambient != null) ambient.stop();
         // No held stick repeat or half-pressed A survives into the game.
         stopStickRepeat();
         confirmKeyDown = 0;
