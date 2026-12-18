@@ -105,6 +105,10 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.11: trainer-v4 after the owner's first run (god counter kept rising without damage, then the
+  game exited when he touched the ammo card): hp must be > 0 (0 == 0.0f matched zeroed memory), god only
+  with 1-2 player matches, damage only with <= 200 enemies, actors whose value no longer mirrors or that
+  need > 15 (god) / > 30 (damage) writes in 3 s are banned. Report lists up to 16 actors.
 - 0.2.0-rotrx.10: trainer-v3 (auto god, damage x5, word scans, item list).
 - 0.2.0-rotrx.9: owner confirmed rotrx.8 runs like upstream (54-60 FPS). trainer-v2: exe range read at every
   JNI call (v1 report said exe 0x0-0x0 because init runs before the exe is mapped); report marks unscanned

@@ -325,6 +325,10 @@ final class TrainerPanel extends FrameLayout {
                 () -> c.kind == 2 ? RottrActivity.nativeTrGod(1) : RottrActivity.nativeTrDamage(1, 5f),
                 n -> {
                     if (n == -1) { setStatus(c, "❌ نسخة اللعبة غير مطابقة للجدول، دزلي التقرير", Color.rgb(255, 120, 120)); return; }
+                    if (n == -2) {
+                        setStatus(c, "⚠ لكيت نتائج مو مؤكدة، ما فعّلته حتى ما تطفى اللعبة. دوس 🧪 ودزلي التقرير", Color.rgb(255, 160, 120));
+                        return;
+                    }
                     c.locked = true;
                     Log.i("ROTTRRecomp", "rotrx trainer-v3 auto kind=" + c.kind + " n=" + n);
                     refreshStatus(c);

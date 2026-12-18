@@ -471,16 +471,21 @@ void tr_init(const char *dir)
 typedef struct { char *buf; size_t cap, len; } sb;
 static void sbf(sb *b, const char *fmt, ...)
 {
-    if (b->len + 512 > b->cap) {
-        size_t nc = b->cap ? b->cap * 2 : 65536;
+    va_list ap; va_start(ap, fmt);
+    va_list ap2; va_copy(ap2, ap);
+    int need = vsnprintf(NULL, 0, fmt, ap2);
+    va_end(ap2);
+    if (need < 0) { va_end(ap); return; }
+    if (b->len + (size_t)need + 1 > b->cap) {
+        size_t nc = b->cap ? b->cap : 65536;
+        while (nc < b->len + (size_t)need + 1) nc *= 2;
         char *nb = realloc(b->buf, nc);
-        if (!nb) return;
+        if (!nb) { va_end(ap); return; }
         b->buf = nb; b->cap = nc;
     }
-    va_list ap; va_start(ap, fmt);
-    int n = vsnprintf(b->buf + b->len, b->cap - b->len, fmt, ap);
+    vsnprintf(b->buf + b->len, b->cap - b->len, fmt, ap);
     va_end(ap);
-    if (n > 0) b->len += (size_t)n < b->cap - b->len ? (size_t)n : b->cap - b->len - 1;
+    b->len += (size_t)need;
 }
 
 /* level-1 pointer candidates: qwords in the exe image that point into
@@ -521,7 +526,7 @@ char *tr_report(const char *const *names)
         (unsigned long long)g_exe_lo, (unsigned long long)g_exe_hi, g_nreg,
         (unsigned long long)(total >> 20), (unsigned long long)(arena >> 20));
     pthread_mutex_unlock(&g_mu);
-    { char ln[400]; tr_report_struct(ln, sizeof ln); sbf(&b, "%s\n", ln); }
+    { static char ln[4096]; tr_report_struct(ln, sizeof ln); sbf(&b, "%s\n", ln); }
     pthread_mutex_lock(&g_mu);
     for (int s = 0; s < TR_SLOTS; s++) {
         tr_slot *S = &g_slot[s];
@@ -595,7 +600,7 @@ static uint64_t aob_find(const uint8_t *pat, const uint8_t *mask, size_t n)
     return hit;
 }
 
-typedef struct { uint64_t p, h; int32_t max; int player; int32_t last; } tr_actor;
+typedef struct { uint64_t p, h; int32_t max; int player; int32_t last; int writes, banned; int64_t win_t; } tr_actor;
 static struct {
     int32_t off_hc, off_hp, off_max, off_flagp, off_flag; /* 0x2A8 0x28 0x2C4 0x8 0x20 */
     int ready, aob_ok;
@@ -603,7 +608,7 @@ static struct {
     int nact, nplayer;
     int dmg_on; float dmg_mult;
     int god_on;
-    int64_t dmg_hits, god_writes, scans;
+    int64_t dmg_hits, god_writes, scans, banned;
     pthread_t thr; int thr_on;
 } g_hp;
 
@@ -661,7 +666,9 @@ static int hp_run(uint64_t s, uint64_t e, void *vctx)
             int32_t hp; float hf; uint64_t fp;
             memcpy(&hp, hb + g_hp.off_hp, 4); memcpy(&hf, hb + g_hp.off_hp + 4, 4);
             memcpy(&fp, hb + g_hp.off_flagp, 8);
-            if (hp < 0 || hp > mx || hf != (float)hp) continue;
+            /* trainer-v4: hp 0 (+ 0.0f) matched any zeroed memory and the
+             * owner's run healed random data; demand a live, mirrored value */
+            if (hp <= 0 || hp > mx || hf != (float)hp) continue;
             if ((fp & 3) || fp < 0x10000 || fp > 0x7fffffffffffull) continue;
             int32_t flag;
             if (rd(fp + (uint64_t)g_hp.off_flag, &flag, 4)) continue;
@@ -717,13 +724,26 @@ static void *hp_main(void *arg)
             ticks = 0;
             int pl; tr_actors_scan(&pl);
         }
+        struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
+        int64_t now_ms = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+        /* trainer-v4 safety: more than 2 "players" means the match is not
+         * Lara -> heal nobody; an actor whose value keeps dropping right
+         * after our write is not health -> ban it. */
+        int god_ok = g_hp.nplayer >= 1 && g_hp.nplayer <= 2;
         for (int i = 0; i < g_hp.nact; i++) {
             tr_actor *A = &g_hp.act[i];
-            int32_t hp;
-            if (rd(A->h + (uint64_t)g_hp.off_hp, &hp, 4) || hp < 0 || hp > A->max * 4) continue;
+            if (A->banned) continue;
+            int32_t hp; float hf;
+            if (rd(A->h + (uint64_t)g_hp.off_hp, &hp, 4) || rd(A->h + (uint64_t)g_hp.off_hp + 4, &hf, 4)) { A->banned = 1; continue; }
+            if (hp < 0 || hp > A->max || hf != (float)hp) { A->banned = 1; continue; } /* no longer a health pair */
+            if (now_ms - A->win_t > 3000) { A->win_t = now_ms; A->writes = 0; }
             if (A->player) {
-                if (g_hp.god_on && hp < A->max) { hp_write(A->h, A->max); g_hp.god_writes++; hp = A->max; }
+                if (g_hp.god_on && god_ok && hp < A->max) {
+                    if (++A->writes > 15) { A->banned = 1; g_hp.banned++; continue; }
+                    hp_write(A->h, A->max); g_hp.god_writes++; hp = A->max;
+                }
             } else if (g_hp.dmg_on && hp < A->last && hp > 0) {
+                if (++A->writes > 30) { A->banned = 1; g_hp.banned++; continue; }
                 int32_t lost = A->last - hp;
                 int32_t nv = A->last - (int32_t)((float)lost * g_hp.dmg_mult);
                 if (nv < 0) nv = 0;
@@ -755,10 +775,12 @@ int tr_god(int on)
     int ok = tr_struct_probe();
     int pl = 0;
     tr_actors_scan(&pl);
+    if (ok == 0) { pthread_mutex_unlock(&g_mu); return -1; }
+    if (pl > 2) { pthread_mutex_unlock(&g_mu); return -2; }      /* trainer-v4: ambiguous, write nothing */
     g_hp.god_on = 1;
     pthread_mutex_unlock(&g_mu);
     hp_thread();
-    return ok == 0 ? -1 : pl;
+    return pl;
 }
 
 int tr_damage(int on, float mult)
@@ -766,13 +788,15 @@ int tr_damage(int on, float mult)
     pthread_mutex_lock(&g_mu);
     if (!on) { g_hp.dmg_on = 0; pthread_mutex_unlock(&g_mu); return 0; }
     int ok = tr_struct_probe();
+    if (ok == 0) { pthread_mutex_unlock(&g_mu); return -1; }
     int pl = 0;
     int n = tr_actors_scan(&pl);
+    if (n - pl > 200) { pthread_mutex_unlock(&g_mu); return -2; } /* trainer-v4: not a believable enemy list */
     g_hp.dmg_mult = mult < 1.5f ? 1.5f : mult;
     g_hp.dmg_on = 1;
     pthread_mutex_unlock(&g_mu);
     hp_thread();
-    return ok == 0 ? -1 : n - pl;
+    return n - pl;
 }
 
 /* {god on, dmg on, actors, players, god writes, damage hits, scans, aob} */
@@ -823,8 +847,20 @@ int tr_items_walk(int slot, int value)
 void tr_report_struct(char *out, size_t n)
 {
     int64_t st[8]; tr_hp_status(st);
+    size_t used = 0;
     snprintf(out, n, "struct: aob=%s hc=+0x%x hp=+0x%x max=+0x%x actors=%lld players=%lld god=%lld/%lld dmg=%lld/%lld scans=%lld",
              st[7] == 1 ? "match" : st[7] == 2 ? "match-new-offset" : "NOT FOUND", g_hp.off_hc, g_hp.off_hp, g_hp.off_max,
              (long long)st[2], (long long)st[3], (long long)st[0], (long long)st[4], (long long)st[1], (long long)st[5],
              (long long)st[6]);
+    used = strlen(out);
+    pthread_mutex_lock(&g_mu);
+    used += (size_t)snprintf(out + used, n > used ? n - used : 0, " banned=%lld", (long long)g_hp.banned);
+    for (int i = 0; i < g_hp.nact && i < 16 && used + 120 < n; i++) {
+        tr_actor *A = &g_hp.act[i];
+        int32_t hp = -1; rd(A->h + (uint64_t)g_hp.off_hp, &hp, 4);
+        used += (size_t)snprintf(out + used, n - used, "\n  actor P=0x%llx H=0x%llx hp=%d max=%d %s%s",
+                                 (unsigned long long)A->p, (unsigned long long)A->h, hp, A->max,
+                                 A->player ? "PLAYER" : "enemy", A->banned ? " banned" : "");
+    }
+    pthread_mutex_unlock(&g_mu);
 }
