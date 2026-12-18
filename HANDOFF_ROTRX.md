@@ -38,6 +38,21 @@ before delivery, and honesty about what was only tested on the host and not on t
 8. Graphics: FPS cap 30/60/90/120, render resolution, shadows, textures, effects, full screen / 16:9.
 9. Crash report after the game closes, and an update button (reads `version.json`).
 
+## Launcher (RoTr.x changes)
+- Arabic is the default `values/strings.xml` on every locale (values-de removed). Labels are live text
+  in the system sans font (`arabic-ui-v1`); Teko and the English label sprites are not used.
+- `gothic-ui-v1`: panel and rows drawn in code (dark glass, crimson neon, corner diamonds, blade on the
+  focused row); ice icons tinted silver / white. The ice PNGs stay in the APK (CI counts 78).
+- Background `res/drawable-nodpi/launcher_bg.jpg` = the owner's key art. Title = the owner's animated
+  logo GIF keyed to alpha (`assets/title/rotrx_title.webp`, `title-anim-v1`, AnimatedImageDrawable).
+- No upstream developer name in the UI: the repo row became "التحديثات"; MIT and third-party licence
+  texts are in `assets/licenses/` behind the "التراخيص" row (required by the licences). CI fails if
+  `Rinto02` appears in dex or resources.
+- `Updater.java` (`updater-v1`): quiet check on launcher start, manual check from the updates row.
+  Reads `version.json` from our release, downloads `RoTr.x.apk`, checks SHA-256, installs in place
+  with PackageInstaller (`REQUEST_INSTALL_PACKAGES`). Upstream updates are never checked.
+
 ## Status
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
+- 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.

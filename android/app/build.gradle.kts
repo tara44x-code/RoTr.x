@@ -13,7 +13,7 @@ android {
         // strictly newer versionCode and installs as an in-place update
         // (same stable signing key) without wiping imported game data.
         versionCode = System.getenv("ROTTR_VERSION_CODE")?.toIntOrNull() ?: 19
-        versionName = "0.2.0-rotrx.1"
+        versionName = "0.2.0-rotrx.2"
         ndk { abiFilters += "arm64-v8a" }
         val isLazy = System.getenv("ROTTR_LAZY_JIT") != "0"
         buildConfigField("boolean", "LAZY_JIT", isLazy.toString())

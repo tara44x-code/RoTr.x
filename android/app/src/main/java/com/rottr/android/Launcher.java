@@ -628,7 +628,7 @@ public class Launcher extends Activity {
     // Geometry is design px at the 2772x1280 phone (the concepts are
     // 1280 tall too), scaled by uiScale, so the mocks and the device use
     // one set of numbers. Every row is a real Button: nothing is baked.
-    private static final int CYAN = Color.rgb(94, 225, 255);
+    private static final int CYAN = Color.rgb(232, 52, 72); // RoTr.x crimson accent
     private static final int ICE = Color.rgb(238, 245, 250);
     private static final int ICE_DIM = Color.rgb(178, 194, 208);
     private static final int CREAM = ICE;
@@ -679,6 +679,11 @@ public class Launcher extends Activity {
         }
         @Override public void draw(Canvas cv) {
             Rect b = getBounds();
+            if ("panel".equals(name)) { drawGothicPanel(cv, b.left, b.top, b.width(), b.height()); return; }
+            if (name.startsWith("row_")) {
+                drawGothicRow(cv, b.left, b.top, b.width(), b.height(), "row_focused".equals(name), true);
+                return;
+            }
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
             drawNine(cv, ice(name), b.left, b.top, b.width(), b.height(), insetX, insetY, p);
         }
@@ -696,6 +701,83 @@ public class Launcher extends Activity {
     }
 
     private IceDrawable panelDrawable() { return new IceDrawable("panel", 56, 56); }
+
+    // ---- RoTr.x gothic-ui-v1: dark glass + crimson neon, matched to the
+    // owner's moonlit cathedral key art (no ice textures). ----
+    private static final int GOTH_RED = Color.rgb(214, 38, 58);
+    private static final int GOTH_RED_HOT = Color.rgb(255, 84, 104);
+    private static final int GOTH_SILVER = Color.rgb(206, 196, 206);
+
+    private void drawGothicPanel(Canvas cv, int x, int y, int w, int h) {
+        if (w <= 0 || h <= 0) return;
+        float r = px(26), in = px(3);
+        android.graphics.RectF o = new android.graphics.RectF(x + in, y + in, x + w - in, y + h - in);
+        Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+        f.setShader(new android.graphics.LinearGradient(0, y, 0, y + h,
+                Color.argb(205, 16, 9, 16), Color.argb(225, 6, 4, 9), android.graphics.Shader.TileMode.CLAMP));
+        cv.drawRoundRect(o, r, r, f);
+        Paint s = new Paint(Paint.ANTI_ALIAS_FLAG);
+        s.setStyle(Paint.Style.STROKE);
+        s.setStrokeWidth(Math.max(2, px(3)));
+        s.setColor(Color.argb(200, 190, 30, 50));
+        s.setShadowLayer(px(14), 0, 0, Color.argb(150, 220, 25, 50));
+        cv.drawRoundRect(o, r, r, s);
+        s.clearShadowLayer();
+        s.setStrokeWidth(Math.max(1, px(1.5f)));
+        s.setColor(Color.argb(70, 230, 220, 230));
+        float i2 = px(12);
+        cv.drawRoundRect(new android.graphics.RectF(o.left + i2, o.top + i2, o.right - i2, o.bottom - i2),
+                r * 0.6f, r * 0.6f, s);
+        // gothic corner diamonds
+        Paint d = new Paint(Paint.ANTI_ALIAS_FLAG);
+        d.setColor(GOTH_RED_HOT);
+        d.setShadowLayer(px(8), 0, 0, Color.argb(200, 255, 40, 70));
+        float ds = px(9);
+        for (float[] c : new float[][]{{o.left + px(30), o.top}, {o.right - px(30), o.top},
+                {o.left + px(30), o.bottom}, {o.right - px(30), o.bottom}}) {
+            android.graphics.Path pth = new android.graphics.Path();
+            pth.moveTo(c[0], c[1] - ds); pth.lineTo(c[0] + ds, c[1]);
+            pth.lineTo(c[0], c[1] + ds); pth.lineTo(c[0] - ds, c[1]); pth.close();
+            cv.drawPath(pth, d);
+        }
+    }
+
+    private void drawGothicRow(Canvas cv, int x, int y, int w, int h, boolean focused, boolean enabled) {
+        if (w <= 0 || h <= 0) return;
+        float in = px(5);
+        float r = Math.min(px(16), h / 3f);
+        android.graphics.RectF o = new android.graphics.RectF(x + in, y + in, x + w - in, y + h - in);
+        Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+        if (focused) {
+            f.setShader(new android.graphics.LinearGradient(o.left, 0, o.right, 0,
+                    new int[]{Color.argb(235, 120, 14, 32), Color.argb(200, 58, 8, 20), Color.argb(150, 18, 6, 12)},
+                    new float[]{0f, 0.55f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        } else {
+            f.setColor(Color.argb(enabled ? 150 : 90, 20, 12, 20));
+        }
+        cv.drawRoundRect(o, r, r, f);
+        Paint s = new Paint(Paint.ANTI_ALIAS_FLAG);
+        s.setStyle(Paint.Style.STROKE);
+        s.setStrokeWidth(Math.max(2, px(focused ? 3.5f : 2f)));
+        s.setColor(focused ? GOTH_RED_HOT : Color.argb(enabled ? 150 : 70, 170, 40, 58));
+        if (focused) s.setShadowLayer(px(16), 0, 0, Color.argb(220, 255, 30, 60));
+        cv.drawRoundRect(o, r, r, s);
+        if (focused) {
+            // left blade accent
+            Paint a = new Paint(Paint.ANTI_ALIAS_FLAG);
+            a.setColor(GOTH_RED_HOT);
+            a.setShadowLayer(px(10), 0, 0, Color.argb(230, 255, 40, 70));
+            float cy = (o.top + o.bottom) / 2f, bh = (o.bottom - o.top) * 0.30f;
+            android.graphics.Path blade = new android.graphics.Path();
+            blade.moveTo(o.left + px(10), cy - bh); blade.lineTo(o.left + px(20), cy);
+            blade.lineTo(o.left + px(10), cy + bh); blade.lineTo(o.left + px(4), cy); blade.close();
+            cv.drawPath(blade, a);
+        }
+    }
+
+    private static android.graphics.ColorFilter tint(int c) {
+        return new android.graphics.PorterDuffColorFilter(c, android.graphics.PorterDuff.Mode.SRC_IN);
+    }
 
     /** Draw a design-px sprite left-aligned at x, centred on cy. Returns its width. */
     private int drawSprite(Canvas cv, android.graphics.Bitmap b, int x, float cy, Paint p) {
@@ -761,15 +843,17 @@ public class Launcher extends Activity {
             float cy = h / 2f;
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
             if (!isEnabled()) p.setAlpha(140);
-            drawNine(cv, ice(focused ? "row_focused" : "row_normal"), 0, 0, w, h, 42, 26, p);
+            drawGothicRow(cv, 0, 0, w, h, focused, isEnabled());
             // Icon fitted into the concept's icon column, never touching the label.
             android.graphics.Bitmap ic = ice(icon);
+            Paint ip = new Paint(p);
+            ip.setColorFilter(tint(focused ? Color.WHITE : GOTH_SILVER));
             if (ic != null) {
                 float boxW = px(92), boxH = px(menuRow ? 76 : 66);
                 float s = Math.min(boxW / ic.getWidth(), boxH / ic.getHeight());
                 int iw = Math.round(ic.getWidth() * s), ih = Math.round(ic.getHeight() * s);
                 int x = px(38) + Math.round((boxW - iw) / 2f);
-                cv.drawBitmap(ic, null, new Rect(x, Math.round(cy - ih / 2f), x + iw, Math.round(cy + ih / 2f)), p);
+                cv.drawBitmap(ic, null, new Rect(x, Math.round(cy - ih / 2f), x + iw, Math.round(cy + ih / 2f)), ip);
             }
             int labelX = px(142);
             int labelEnd = labelX;
@@ -778,7 +862,7 @@ public class Launcher extends Activity {
                 String label = displayLabel(this);
                 Paint t = launcherPaint(menuRow ? 80 : 70, focused ? Color.WHITE : ICE);
                 if (!isEnabled()) t.setAlpha(140);
-                t.setShadowLayer(px(6), 0, 0, Color.argb(focused ? 160 : 70, 70, 200, 255));
+                t.setShadowLayer(px(6), 0, 0, Color.argb(focused ? 210 : 90, 225, 40, 62));
                 drawLauncherText(cv, label, labelX, cy, t);
                 labelEnd += (int) t.measureText(label);
             } else if (lbl != null) {
@@ -789,16 +873,19 @@ public class Launcher extends Activity {
                 t.setTextSize(px(menuRow ? 52 : 46));
                 t.setColor(focused ? Color.WHITE : ICE);
                 if (!isEnabled()) t.setAlpha(140);
-                t.setShadowLayer(px(6), 0, 0, Color.argb(focused ? 160 : 70, 70, 200, 255));
+                t.setShadowLayer(px(6), 0, 0, Color.argb(focused ? 210 : 90, 225, 40, 62));
                 drawCentredText(cv, labelText, labelX, cy, t);
                 labelEnd += (int) t.measureText(labelText);
             }
             if (mode == MODE_ARROW) {
                 android.graphics.Bitmap a = ice("arrow_r");
-                if (a != null) drawSprite(cv, a, w - px(70), cy, p);
+                Paint ap = new Paint(p); ap.setColorFilter(tint(focused ? GOTH_RED_HOT : GOTH_RED));
+                if (a != null) drawSprite(cv, a, w - px(70), cy, ap);
             } else if (mode == MODE_TOGGLE) {
                 android.graphics.Bitmap t = ice(valueSprite);
-                if (t != null) drawSprite(cv, t, w - px(38) - px(t.getWidth()), cy, p);
+                Paint tp = new Paint(p);
+                tp.setColorFilter(tint("toggle_on".equals(valueSprite) ? GOTH_RED_HOT : Color.rgb(110, 100, 110)));
+                if (t != null) drawSprite(cv, t, w - px(38) - px(t.getWidth()), cy, tp);
             } else if (mode == MODE_RIGHT && !valueText.isEmpty()) {
                 // Unknown dynamic text (pad/driver name, cache size): bundled
                 // Noto Medium in the concept's dim cyan, shrunk/ellipsised to
@@ -806,7 +893,7 @@ public class Launcher extends Activity {
                 Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
                 t.setTypeface(font(false));
                 t.setTextSize(px(38));
-                t.setColor(Color.rgb(165, 205, 230));
+                t.setColor(Color.rgb(222, 178, 188));
                 if (!isEnabled()) t.setAlpha(140);
                 float avail = w - px(42) - labelEnd - px(30);
                 CharSequence s = android.text.TextUtils.ellipsize(valueText, new android.text.TextPaint(t),
@@ -815,12 +902,12 @@ public class Launcher extends Activity {
             } else if (mode == MODE_CHEV) {
                 boolean tekoValue = fontLauncher != null && valueSprite != null && !valueText.isEmpty();
                 android.graphics.Bitmap v = !tekoValue && enSprites ? ice(valueSprite) : null;
-                Paint t = tekoValue ? launcherPaint(62, Color.rgb(205, 232, 245))
+                Paint t = tekoValue ? launcherPaint(62, Color.rgb(246, 214, 222))
                         : new Paint(Paint.ANTI_ALIAS_FLAG);
                 if (!tekoValue) {
                     t.setTypeface(font(true));
                     t.setTextSize(px(41));
-                    t.setColor(Color.rgb(205, 232, 245));
+                    t.setColor(Color.rgb(246, 214, 222));
                 }
                 if (!isEnabled()) t.setAlpha(140);
                 int valueW;
@@ -838,6 +925,7 @@ public class Launcher extends Activity {
                 int chevW = px(30);
                 int x = w - px(38) - (chevW + px(18) + valueW + px(18) + chevW);
                 Paint cp = new Paint(p);
+                cp.setColorFilter(tint(focused ? GOTH_RED_HOT : GOTH_RED));
                 if (!focused && isEnabled()) cp.setAlpha(175);
                 drawChevron(cv, cl, x, cy, cp);
                 if (v != null) drawSprite(cv, v, x + chevW + px(18), cy, p);
@@ -865,7 +953,7 @@ public class Launcher extends Activity {
             int w = getWidth(), h = getHeight();
             float cy = h / 2f;
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-            drawNine(cv, ice("row_normal"), 0, 0, w, h, 42, 24, p);
+            drawGothicRow(cv, 0, 0, w, h, false, true);
             if (!enSprites) {
                 Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
                 t.setTypeface(font(false));
@@ -1387,8 +1475,10 @@ public class Launcher extends Activity {
         }
         applyImmersive();
         try {
-            fontMedium = Typeface.createFromAsset(getAssets(), "fonts/NotoSans-Medium.ttf");
-            fontSemi = Typeface.createFromAsset(getAssets(), "fonts/NotoSans-SemiBold.ttf");
+            // RoTr.x arabic-ui-v1: system sans (has Arabic glyphs) instead of the
+            // Latin-only bundled Noto, which stays in the APK unused.
+            fontMedium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+            fontSemi = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
         } catch (Exception e) {
             android.util.Log.w("ROTTR", "ice-launcher-v2 bundled font failed: " + e);
         }
@@ -1402,7 +1492,11 @@ public class Launcher extends Activity {
             fontLauncher = null;
             android.util.Log.e("ROTTR", "launcher-font=teko-600 FAILED, concept sprites fallback: " + t);
         }
-        enSprites = "en".equals(Locale.getDefault().getLanguage());
+        // RoTr.x arabic-ui-v1: Teko and the English concept sprites have no
+        // Arabic, so every label is live text in the system font.
+        fontLauncher = null;
+        enSprites = false;
+        android.util.Log.i("ROTTR", "rotrx arabic-ui-v1 gothic-ui-v1");
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_TOUCH).apply();
         initIceTap();
         inputManager = (InputManager) getSystemService(INPUT_SERVICE);
@@ -1422,7 +1516,7 @@ public class Launcher extends Activity {
         // Root: full-bleed concept key art (Lara + ice, clean of baked UI).
         // No top bar, no cloud-save, battery or version chrome.
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.rgb(8, 14, 20));
+        root.setBackgroundColor(Color.rgb(8, 6, 12));
         ImageView bg = new ImageView(this);
         bg.setImageResource(R.drawable.launcher_bg);
         bg.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1432,13 +1526,27 @@ public class Launcher extends Activity {
         // Exact metallic title sprite above one panel slot: the ice-glass
         // main menu, replaced in place by Graphics / Controls / Options
         // exactly as the approved inner concepts show.
+        // RoTr.x: the owner's animated logo (GIF keyed to transparent,
+        // shipped as animated WebP in assets/title) replaces the game title.
         ImageView title = new ImageView(this);
-        title.setImageResource(R.drawable.launcher_title);
-        title.setScaleType(ImageView.ScaleType.FIT_XY);
+        title.setScaleType(ImageView.ScaleType.FIT_CENTER);
         title.setContentDescription(getString(R.string.title_tomb_raider));
-        FrameLayout.LayoutParams titleLp = new FrameLayout.LayoutParams(px(920), px(326));
-        titleLp.leftMargin = px(46);
-        titleLp.topMargin = px(-8);
+        try {
+            android.graphics.drawable.Drawable logo = android.graphics.ImageDecoder.decodeDrawable(
+                    android.graphics.ImageDecoder.createSource(getAssets(), "title/rotrx_title.webp"));
+            title.setImageDrawable(logo);
+            if (logo instanceof android.graphics.drawable.AnimatedImageDrawable) {
+                ((android.graphics.drawable.AnimatedImageDrawable) logo).setRepeatCount(
+                        android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE);
+                ((android.graphics.drawable.AnimatedImageDrawable) logo).start();
+            }
+            android.util.Log.i("ROTTR", "rotrx title-anim-v1 loaded");
+        } catch (Throwable t) {
+            android.util.Log.e("ROTTR", "rotrx title-anim-v1 failed: " + t);
+        }
+        FrameLayout.LayoutParams titleLp = new FrameLayout.LayoutParams(px(800), px(340));
+        titleLp.leftMargin = px(201);
+        titleLp.topMargin = px(-14);
         root.addView(title, titleLp);
         FrameLayout panelSlot = new FrameLayout(this);
         FrameLayout.LayoutParams slotLp = new FrameLayout.LayoutParams(px(1090), px(936));
@@ -1448,7 +1556,7 @@ public class Launcher extends Activity {
         // No-game-data note lives in the empty sky, not squeezed into the panel.
         menuHint = new TextView(this);
         menuHint.setText(R.string.not_ready);
-        menuHint.setTextColor(Color.rgb(180, 225, 248));
+        menuHint.setTextColor(Color.rgb(246, 214, 222));
         menuHint.setTypeface(font(false));
         menuHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(34));
         menuHint.setBackground(new IceDrawable("row_normal", 42, 26));
@@ -1662,15 +1770,15 @@ public class Launcher extends Activity {
         aboutView.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(32));
         aboutView.setPadding(px(8), px(8), px(8), px(18));
         pageOptions.addView(aboutView);
-        repoBtn = featureButton(R.string.btn_repo, v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://github.com/Rinto02/rise-of-the-tomb-raider-android-aot")));
-            } catch (Exception ignored) { }
-        });
-        setupRow(repoBtn, "ic_info", "lbl_repo", R.string.label_repo, MODE_RIGHT);
-        repoBtn.valueText = "github.com/Rinto02";
+        // RoTr.x: only our own releases. Manual check + install here; a quiet
+        // check also runs once per launcher start.
+        repoBtn = featureButton(R.string.btn_repo, v -> Updater.check(this, true));
+        setupRow(repoBtn, "ic_download", "lbl_repo", R.string.label_repo, MODE_RIGHT);
+        repoBtn.valueText = "v" + BuildConfig.VERSION_NAME;
         addFeature(pageOptions, repoBtn, 100, 10);
+        IceRow licBtn = featureButton(R.string.label_licenses, v -> showLicenses());
+        setupRow(licBtn, "ic_info", "lbl_about", R.string.label_licenses, MODE_ARROW);
+        addFeature(pageOptions, licBtn, 100, 10);
 
         // Left/right on the pad steps these rows; a tap/A is one step
         // forward, exactly as the old buttons behaved.
@@ -1714,14 +1822,14 @@ public class Launcher extends Activity {
         stripLp.topMargin = px(102);
         headerHost.addView(headerStrip, stripLp);
         panelTitle = new TextView(this);
-        panelTitle.setTextColor(Color.rgb(140, 235, 255));
+        panelTitle.setTextColor(Color.rgb(255, 214, 222));
         panelTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(fontLauncher != null ? 86 : 52));
         panelTitle.setTypeface(fontLauncher != null ? fontLauncher : font(true));
         panelTitle.setIncludeFontPadding(false);
         panelTitle.setGravity(Gravity.CENTER_VERTICAL);
         if (fontLauncher != null) panelTitle.setLetterSpacing(0.03f);
         panelTitle.setAllCaps(true);
-        panelTitle.setShadowLayer(px(10), 0, 0, Color.argb(170, 50, 190, 255));
+        panelTitle.setShadowLayer(px(12), 0, 0, Color.argb(200, 225, 30, 55));
         panelTitle.setVisibility(View.GONE);
         FrameLayout.LayoutParams ptLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1852,7 +1960,9 @@ public class Launcher extends Activity {
         updateJitCacheButton();
         updateSettingButtons();
         if (play != null && importer == null) refresh();
+        if (!updateChecked) { updateChecked = true; Updater.check(this, false); }
     }
+    private static boolean updateChecked;
 
     @Override protected void onPause() {
         // No held stick repeat or half-pressed A survives into the game.
@@ -1881,6 +1991,30 @@ public class Launcher extends Activity {
         if (importer == null) ui.postDelayed(hideStatus, 4000);
     }
     private void showStatus(int res) { showStatus(getString(res)); }
+    void showStatusPublic(CharSequence msg) { showStatus(msg); }
+
+    /** MIT and third-party licence texts (required by the licences), kept
+     *  out of the menus and branding. */
+    private void showLicenses() {
+        StringBuilder sb = new StringBuilder();
+        for (String f : new String[]{"licenses/LICENSE.txt", "licenses/THIRD_PARTY_NOTICES.txt"}) {
+            try (java.io.InputStream in = getAssets().open(f)) {
+                sb.append(new String(Updater.readAll(in), java.nio.charset.StandardCharsets.UTF_8)).append("\n\n");
+            } catch (Exception ignored) { }
+        }
+        TextView tv = new TextView(this);
+        tv.setText(sb.toString());
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(16), dp(12), dp(16), dp(12));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(tv);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.label_licenses)
+                .setView(sv)
+                .setPositiveButton(R.string.btn_close, null)
+                .show();
+    }
     private final Runnable hideStatus = () -> {
         if (importer == null && progressPanel != null) progressPanel.setVisibility(View.GONE);
     };

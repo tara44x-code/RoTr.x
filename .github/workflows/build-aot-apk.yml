@@ -195,8 +195,16 @@ jobs:
           grep -E "ic_launcher" /tmp/apk-list.txt | head
           # AGP shortens res/ paths in the APK, so the drawable name lives
           # in resources.arsc (UTF-8 or UTF-16 string pool), not the listing.
-          APK="$APK" python3 -c "import os,sys,zipfile; d=zipfile.ZipFile(os.environ['APK']).read('resources.arsc'); sys.exit(0 if (b'launcher_title' in d or 'launcher_title'.encode('utf-16-le') in d) else 1)"
-          echo "launcher_title resource present"
+          # RoTr.x launcher: animated logo, Arabic gothic UI, own updater, licences
+          grep -q -F 'assets/title/rotrx_title.webp' /tmp/apk-list.txt
+          grep -q -F 'assets/licenses/LICENSE.txt' /tmp/apk-list.txt
+          grep -q -F 'assets/licenses/THIRD_PARTY_NOTICES.txt' /tmp/apk-list.txt
+          grep -m1 -F 'rotrx arabic-ui-v1 gothic-ui-v1' /tmp/dex.strings
+          grep -m1 -F 'rotrx title-anim-v1' /tmp/dex.strings
+          grep -m1 -F 'releases/download/latest/' /tmp/dex.strings
+          ! grep -q -i 'rinto02' /tmp/dex.strings
+          APK="$APK" python3 -c "import os,sys,zipfile; d=zipfile.ZipFile(os.environ['APK']).read('resources.arsc'); sys.exit(1 if (b'Rinto02' in d or 'Rinto02'.encode('utf-16-le') in d) else 0)"
+          echo "no upstream developer name in resources"
           grep -Eiq '\.(exe|tiger|dat)$' /tmp/apk-list.txt && echo "WARNING forbidden entries above" || echo "no exe/tiger/dat entries"
           ICE_COUNT="$(grep -c 'assets/ice/.*\.png' /tmp/apk-list.txt)"
           echo "ice sprites in APK: $ICE_COUNT"
