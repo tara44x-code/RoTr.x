@@ -88,26 +88,29 @@ void rottr_purge_forced_gfx(void)
 void rottr_apply_gfx_preset(const char *preset, int sw, int sh)
 {
     const char *k = "hkcu\\software\\crystal dynamics\\rise of the tomb raider\\graphics";
-    if (!preset || (strcmp(preset, "low") && strcmp(preset, "high"))) preset = "balanced";
-    int low = !strcmp(preset, "low"), high = !strcmp(preset, "high");
-    /*              low balanced high */
+    if (!preset || (strcmp(preset, "low") && strcmp(preset, "high") && strcmp(preset, "perf"))) preset = "balanced";
+    int low = !strcmp(preset, "low"), high = !strcmp(preset, "high"), perf = !strcmp(preset, "perf");
+    /* RoTr.x perf-v1: 4th column "perf" = the game's own Low writes (all
+     * heavy effects 0, LOD 1) with Medium textures and 2x filtering, plus
+     * AO and volumetric lighting off (see below).
+     *              low balanced high perf */
     struct { const char *n; uint32_t v[3]; } t[] = {
-        { "TextureQuality",         { 1, 2, 3 } }, /* Medium / High / Very High */
-        { "TextureFiltering",       { 2, 4, 4 } }, /* 4x / 16x / 16x */
-        { "LevelOfDetail",          { 1, 2, 3 } },
-        { "ShadowQuality",          { 1, 2, 2 } }, /* game default 2 kept; 3 unproven cost */
-        { "SoftShadowQuality",      { 0, 1, 1 } },
-        { "DynamicFoliage",         { 0, 1, 2 } },
-        { "Tessellation",           { 0, 1, 1 } },
-        { "ScreenSpaceReflections", { 0, 1, 1 } },
-        { "TressFX",                { 0, 1, 1 } },
-        { "FXAA",                   { 1, 0, 0 } },
-        { "SMAA",                   { 0, 1, 1 } },
-        { "SSAAQuality",            { 0, 0, 0 } },
-        { "FilmGrain",              { 0, 0, 0 } },
-        { "VignetteBlur",           { 0, 0, 0 } },
+        { "TextureQuality",         { 1, 2, 3, 1 } }, /* Medium / High / Very High */
+        { "TextureFiltering",       { 2, 4, 4, 1 } }, /* 4x / 16x / 16x / 2x */
+        { "LevelOfDetail",          { 1, 2, 3, 1 } },
+        { "ShadowQuality",          { 1, 2, 2, 1 } }, /* game default 2 kept; 3 unproven cost */
+        { "SoftShadowQuality",      { 0, 1, 1, 0 } },
+        { "DynamicFoliage",         { 0, 1, 2, 0 } },
+        { "Tessellation",           { 0, 1, 1, 0 } },
+        { "ScreenSpaceReflections", { 0, 1, 1, 0 } },
+        { "TressFX",                { 0, 1, 1, 0 } },
+        { "FXAA",                   { 1, 0, 0, 1 } },
+        { "SMAA",                   { 0, 1, 1, 0 } },
+        { "SSAAQuality",            { 0, 0, 0, 0 } },
+        { "FilmGrain",              { 0, 0, 0, 0 } },
+        { "VignetteBlur",           { 0, 0, 0, 0 } },
     };
-    int col = low ? 0 : high ? 2 : 1;
+    int col = perf ? 3 : low ? 0 : high ? 2 : 1;
     char marker[1400], want[64], have[64] = "";
     snprintf(marker, sizeof marker, "%s/.gfx_real_v1", w64_userdir);
     snprintf(want, sizeof want, "gfx-real-v1:%s\n", preset);
@@ -117,6 +120,13 @@ void rottr_apply_gfx_preset(const char *preset, int sw, int sh)
     if (applied) {
         for (size_t i = 0; i < sizeof t / sizeof *t; i++)
             w64_reg_force(k, t[i].n, 4, &t[i].v[col], 4);
+        /* perf-v1: 0 = Off for both (the game's own menus start at Off);
+         * other presets leave the game's values alone. */
+        uint32_t zero = 0;
+        if (perf) {
+            w64_reg_force(k, "AmbientOcclusionQuality", 4, &zero, 4);
+            w64_reg_force(k, "VolumetricLighting", 4, &zero, 4);
+        }
         mf = fopen(marker, "wb");
         if (mf) { fputs(want, mf); fclose(mf); }
     }

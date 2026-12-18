@@ -15,6 +15,7 @@
     <string name="btn_export_log">حفظ السجل بالتنزيلات</string>
     <string name="btn_export_saves">حفظ ملفات الحفظ بالتنزيلات</string>
     <string name="setting_preset">الجودة: %1$s</string>
+    <string name="preset_perf">أداء أقصى</string>
     <string name="preset_low">منخفضة</string>
     <string name="preset_balanced">متوازنة</string>
     <string name="preset_high">عالية</string>

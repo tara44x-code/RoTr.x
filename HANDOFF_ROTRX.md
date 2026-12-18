@@ -57,6 +57,12 @@ before delivery, and honesty about what was only tested on the host and not on t
 - Icon: the owner's hooded portrait, background cut out, round, transparent adaptive background.
 - About (Options page): only the developer line "المطور: مهند سات لنك 🤔", the updates row and the
   licences row. Location / help / about texts are no longer shown.
+- `perf-v1` (2026-12-18, owner: gameplay 11-22 FPS, GPU 83 % at 22, with "balanced" = TressFX, SSR,
+  tessellation, soft shadows, SMAA on). New 4th preset "perf" (أداء أقصى) in `rottr_apply_gfx_preset`:
+  game-Low values, Medium textures, 2x filtering, FXAA, plus AmbientOcclusionQuality=0 and
+  VolumetricLighting=0 (0 = Off assumed, not yet proven by a device log). Autotune now picks "perf" for
+  every tier, Win-FG / motion blur / DOF off, and `rotrx_autotuned_v2` re-applies it once to existing
+  installs (status line on the launcher says so).
 - `autotune-v1`: "🎯 ضبط تلقائي للجهاز" row on Graphics, also applied once on first launch when the
   user never chose a resolution. SoC tiers: SM8750/8850/8845 and SM8735/8650/8635 -> h720, balanced,
   60 FPS, FXAA, SGSR1; SM8550/8475/8450 -> h640, balanced, 30; others -> 540, low, 30. RAM <= 9 GB -> low.
@@ -87,6 +93,7 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.7: perf-v1 preset and one-time retune.
 - 0.2.0-rotrx.6: looping launcher background effect.
 - 0.2.0-rotrx.5: trainer-v1 (guided scans + freeze + engine report).
 - 0.2.0-rotrx.4: start-up video, gyroscope camera/aim.

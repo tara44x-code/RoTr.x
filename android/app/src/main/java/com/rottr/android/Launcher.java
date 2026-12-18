@@ -304,6 +304,7 @@ public class Launcher extends Activity {
 
     // ---- RoTr.x autotune-v1: settings picked from the device's SoC + RAM ----
     static final String PREF_AUTOTUNED = "rotrx_autotuned_v1";
+    static final String PREF_AUTOTUNED2 = "rotrx_autotuned_v2"; // perf-v1: re-tune once after the 11-22 FPS report
     /** {tier name, res mode, preset, fps, aa, upscale} */
     String[] recommendedGfx() {
         String soc = android.os.Build.VERSION.SDK_INT >= 31 && android.os.Build.SOC_MODEL != null
@@ -316,12 +317,13 @@ public class Launcher extends Activity {
         String res, preset, aa = "fxaa", up = "sgsr1";
         int fps;
         switch (tier) {
-            case "elite": res = "h720"; preset = "balanced"; fps = 60; break;
-            case "high":  res = "h720"; preset = "balanced"; fps = 60; break;
-            case "mid":   res = "h640"; preset = "balanced"; fps = 30; break;
-            default:      res = "540";  preset = "low";      fps = 30; break;
+            // perf-v1: gameplay (not the menu) decides; "balanced" kept TressFX,
+            // SSR, tessellation and soft shadows on and fell to 11-22 FPS on 8 Elite.
+            case "elite": res = "h720"; preset = "perf"; fps = 60; break;
+            case "high":  res = "h720"; preset = "perf"; fps = 60; break;
+            case "mid":   res = "h640"; preset = "perf"; fps = 30; break;
+            default:      res = "540";  preset = "perf"; fps = 30; break;
         }
-        if (isLowRamDevice()) preset = "low";
         return new String[]{tier + (soc.isEmpty() ? "" : " " + soc), res, preset, String.valueOf(fps), aa, up};
     }
 
@@ -330,13 +332,17 @@ public class Launcher extends Activity {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putString(PREF_RES, r[1]).putString(PREF_PRESET, r[2])
                 .putInt(PREF_FPS, Integer.parseInt(r[3])).putString(PREF_AA, r[4])
-                .putString(PREF_UPSCALE, r[5]).putBoolean(PREF_AUTOTUNED, true).apply();
+                .putString(PREF_UPSCALE, r[5]).putBoolean(PREF_WINFG, false)
+                .putBoolean(PREF_MOTION_BLUR, false).putBoolean(PREF_DOF, false)
+                .putBoolean(PREF_AUTOTUNED, true).putBoolean(PREF_AUTOTUNED2, true).apply();
         android.util.Log.i("ROTTR", "rotrx autotune-v1 tier=" + r[0] + " res=" + r[1] + " preset=" + r[2] + " fps=" + r[3]);
         if (autoTuneBtn != null) { updateSettingButtons(); }
         if (announce) {
             int[] panel = panelSize(this);
             int[] px = RenderRes.renderSize(r[1], panel[0], panel[1]);
-            showStatus(getString(R.string.autotune_done, px[0] + "×" + px[1], r[2], r[3]));
+            String pl = getString("perf".equals(r[2]) ? R.string.preset_perf : "low".equals(r[2]) ? R.string.preset_low
+                    : "high".equals(r[2]) ? R.string.preset_high : R.string.preset_balanced);
+            showStatus(getString(R.string.autotune_done, px[0] + "×" + px[1], pl, r[3]));
         }
     }
     private int defaultFps() { return 30; } // stable pacing default: GPU-bound, 60 fluctuates + heats
@@ -371,7 +377,8 @@ public class Launcher extends Activity {
 
         String preset = p.getString(PREF_PRESET, defaultPreset());
         int pStr = R.string.preset_low;
-        if ("balanced".equals(preset)) pStr = R.string.preset_balanced;
+        if ("perf".equals(preset)) pStr = R.string.preset_perf;
+        else if ("balanced".equals(preset)) pStr = R.string.preset_balanced;
         else if ("high".equals(preset)) pStr = R.string.preset_high;
         presetBtn.setText(getString(R.string.setting_preset, getString(pStr)));
         presetBtn.valueText = getString(pStr);
@@ -540,7 +547,7 @@ public class Launcher extends Activity {
     }
 
     private void cyclePreset(int dir) {
-        cycleStringPref(PREF_PRESET, defaultPreset(), new String[]{"low", "balanced", "high"}, dir);
+        cycleStringPref(PREF_PRESET, defaultPreset(), new String[]{"perf", "low", "balanced", "high"}, dir);
     }
 
     private void cycleRes(int dir) {
@@ -2336,8 +2343,7 @@ public class Launcher extends Activity {
         if (bgZoom != null) { if (bgZoom.isPaused()) bgZoom.resume(); else if (!bgZoom.isStarted()) bgZoom.start(); }
         if (ambient != null) ambient.start();
         SharedPreferences tp = getSharedPreferences(PREFS, MODE_PRIVATE);
-        if (!tp.getBoolean(PREF_AUTOTUNED, false) && !tp.contains(PREF_RES)) applyRecommendedGfx(false);
-        else if (!tp.getBoolean(PREF_AUTOTUNED, false)) tp.edit().putBoolean(PREF_AUTOTUNED, true).apply();
+        if (!tp.getBoolean(PREF_AUTOTUNED2, false)) applyRecommendedGfx(true);
     }
     private static boolean updateChecked;
     private android.animation.ObjectAnimator bgZoom;
