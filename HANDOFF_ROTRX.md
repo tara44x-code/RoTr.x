@@ -58,6 +58,13 @@ before delivery, and honesty about what was only tested on the host and not on t
 - `autotune-v1`: "🎯 ضبط تلقائي للجهاز" row on Graphics, also applied once on first launch when the
   user never chose a resolution. SoC tiers: SM8750/8850/8845 and SM8735/8650/8635 -> h720, balanced,
   60 FPS, FXAA, SGSR1; SM8550/8475/8450 -> h640, balanced, 30; others -> 540, low, 30. RAM <= 9 GB -> low.
+- `splash-v1` (RottrActivity): the owner's video `res/raw/rotrx_splash.mp4` (re-encoded, no audio, 3.7 MB)
+  plays muted and looping in a black VideoView over the pad from game start; the boot progress text
+  stays on top. It fades out 2.5 s after the first Present (nativeBootStats()[2] > 0).
+- `gyro-v1` (PadView): TYPE_GYROSCOPE at SENSOR_DELAY_GAME, landscape mapping by display rotation,
+  deadzone 0.03 rad/s, gain 0.55 x sensitivity, added to the touch right stick in `sendPad()`. Off while
+  a finger owns the camera stick or swipe-look, in menus, the editor, or with a real gamepad. Prefs
+  `rotrx_gyro_on` (default off), `rotrx_gyro_sens` (20..300 %), `rotrx_gyro_inv_x/y`; rows on Controls.
 - `Updater.java` (`updater-v1`): quiet check on launcher start, manual check from the updates row.
   Reads `version.json` from our release, downloads `RoTr.x.apk`, checks SHA-256, installs in place
   with PackageInstaller (`REQUEST_INSTALL_PACKAGES`). Upstream updates are never checked.
@@ -66,4 +73,5 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.4: start-up video, gyroscope camera/aim.
 - 0.2.0-rotrx.3: rebased on upstream `modern-dxvk` (v0.2.0 features), new icon, autotune, short About.

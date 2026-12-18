@@ -122,7 +122,7 @@ public class Launcher extends Activity {
     private View padEditorRoot;
     private int confirmKeyDown, stickDir, lastNavDir;
     private long lastNavTime;
-    private IceRow presetBtn, resBtn, aaBtn, motionBlurBtn, dofBtn, fpsBtn, winfgBtn, upscaleBtn, sharpenBtn, langBtn, hudBtn, touchBtn, cameraStickBtn, drvBtn, importDrvBtn, removeDrvBtn, clearJitBtn, copyLogBtn, exportLogBtn, exportSavesBtn;
+    private IceRow presetBtn, resBtn, aaBtn, motionBlurBtn, dofBtn, fpsBtn, winfgBtn, upscaleBtn, sharpenBtn, langBtn, hudBtn, touchBtn, cameraStickBtn, gyroBtn, gyroSensBtn, gyroInvXBtn, gyroInvYBtn, drvBtn, importDrvBtn, removeDrvBtn, clearJitBtn, copyLogBtn, exportLogBtn, exportSavesBtn;
     private IceRow gamepadBtn, padCustomizeBtn, padPopupBtn, resetPadBtn;
     private InputManager inputManager;
     private final InputManager.InputDeviceListener gamepadListener = new InputManager.InputDeviceListener() {
@@ -469,6 +469,18 @@ public class Launcher extends Activity {
         touchBtn.setText(getString(R.string.setting_touch, getString(R.string.touch_on)));
         touchBtn.valueText = getString(R.string.touch_on);
         touchBtn.valueSprite = "val_always_on";
+        if (gyroBtn != null) { // RoTr.x gyro-v1
+            boolean on = p.getBoolean(PadView.PREF_GYRO, false);
+            gyroBtn.valueText = getString(on ? R.string.hud_on : R.string.hud_off);
+            gyroBtn.valueSprite = on ? "toggle_on" : "toggle_off";
+            int sens = p.getInt(PadView.PREF_GYRO_SENS, 100);
+            gyroSensBtn.valueText = String.format(Locale.ROOT, "%.1fx", sens / 100f);
+            gyroSensBtn.valueSprite = null;
+            boolean ix = p.getBoolean(PadView.PREF_GYRO_INV_X, false), iy = p.getBoolean(PadView.PREF_GYRO_INV_Y, false);
+            gyroInvXBtn.valueSprite = ix ? "toggle_on" : "toggle_off";
+            gyroInvYBtn.valueSprite = iy ? "toggle_on" : "toggle_off";
+            for (IceRow r : new IceRow[]{gyroBtn, gyroSensBtn, gyroInvXBtn, gyroInvYBtn}) r.invalidate();
+        }
         if (cameraStickBtn != null) {
             boolean hideCam = p.getBoolean(PadView.PREF_HIDE_CAMERA, false);
             cameraStickBtn.setText(getString(R.string.setting_camera_stick,
@@ -567,6 +579,16 @@ public class Launcher extends Activity {
         int i = -1;
         for (int k = 0; k < values.length; k++) if (values[k] == cur) i = k;
         p.edit().putInt(PREF_FPS, values[i < 0 ? 0 : Math.floorMod(i + dir, values.length)]).apply();
+        updateSettingButtons();
+    }
+
+    private static final int[] GYRO_SENS = {20, 50, 75, 100, 125, 150, 200, 250, 300};
+    private void cycleGyroSens(int dir) {
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        int cur = p.getInt(PadView.PREF_GYRO_SENS, 100), idx = 3;
+        for (int i = 0; i < GYRO_SENS.length; i++) if (GYRO_SENS[i] == cur) idx = i;
+        idx = (idx + (dir < 0 ? -1 : 1) + GYRO_SENS.length) % GYRO_SENS.length;
+        p.edit().putInt(PadView.PREF_GYRO_SENS, GYRO_SENS[idx]).apply();
         updateSettingButtons();
     }
 
@@ -1914,6 +1936,10 @@ public class Launcher extends Activity {
         });
         touchBtn = featureButton(0, v -> showStatus(getString(R.string.setting_touch, getString(R.string.touch_on))));
         cameraStickBtn = featureButton(0, v -> togglePref(PadView.PREF_HIDE_CAMERA, false));
+        gyroBtn = featureButton(0, v -> togglePref(PadView.PREF_GYRO, false));
+        gyroSensBtn = featureButton(0, v -> cycleGyroSens(1));
+        gyroInvXBtn = featureButton(0, v -> togglePref(PadView.PREF_GYRO_INV_X, false));
+        gyroInvYBtn = featureButton(0, v -> togglePref(PadView.PREF_GYRO_INV_Y, false));
         gamepadBtn = featureButton(0, v -> {
             updateGamepadButton();
             List<InputDevice> pads = PadView.realGamepads();
@@ -1980,6 +2006,10 @@ public class Launcher extends Activity {
         setupRow(hudBtn, "ic_hud", "lbl_hud", R.string.label_hud, MODE_CHEV);
         setupRow(touchBtn, "ic_touch", "lbl_touch", R.string.label_touch, MODE_CHEV);
         setupRow(cameraStickBtn, "ic_touch", null, R.string.label_camera_stick, MODE_TOGGLE);
+        setupRow(gyroBtn, "ic_gauge", null, R.string.label_gyro, MODE_TOGGLE);
+        setupRow(gyroSensBtn, "ic_sliders", null, R.string.label_gyro_sens, MODE_CHEV);
+        setupRow(gyroInvXBtn, "ic_sliders", null, R.string.label_gyro_inv_x, MODE_TOGGLE);
+        setupRow(gyroInvYBtn, "ic_sliders", null, R.string.label_gyro_inv_y, MODE_TOGGLE);
         setupRow(gamepadBtn, "ic_pad2", "lbl_gamepad", R.string.label_gamepad, MODE_RIGHT);
         setupRow(padCustomizeBtn, "ic_wrench", "lbl_customize", 0, MODE_ARROW);
         setupRow(padPopupBtn, "ic_popup", "lbl_popup", R.string.label_popup, MODE_TOGGLE);
@@ -2031,6 +2061,10 @@ public class Launcher extends Activity {
         LinearLayout pageControls = categoryPage();
         addFeature(pageControls, touchBtn, 96, 10);
         addFeature(pageControls, cameraStickBtn, 96, 10);
+        addFeature(pageControls, gyroBtn, 96, 10);
+        addFeature(pageControls, gyroSensBtn, 96, 10);
+        addFeature(pageControls, gyroInvXBtn, 96, 10);
+        addFeature(pageControls, gyroInvYBtn, 96, 10);
         // Dynamic only: real connected pad name(s) or none, never a fake pad.
         addFeature(pageControls, gamepadBtn, 96, 10);
         addFeature(pageControls, padCustomizeBtn, 96, 10);
@@ -2107,12 +2141,16 @@ public class Launcher extends Activity {
         cyclers.put(drvBtn, this::cycleDriver);
         cyclers.put(padPopupBtn, d -> togglePref(PREF_PAD_POPUP, true));
         cyclers.put(cameraStickBtn, d -> togglePref(PadView.PREF_HIDE_CAMERA, false));
+        cyclers.put(gyroBtn, d -> togglePref(PadView.PREF_GYRO, false));
+        cyclers.put(gyroSensBtn, this::cycleGyroSens);
+        cyclers.put(gyroInvXBtn, d -> togglePref(PadView.PREF_GYRO_INV_X, false));
+        cyclers.put(gyroInvYBtn, d -> togglePref(PadView.PREF_GYRO_INV_Y, false));
 
         // Focus order, exactly the rows above. Disabled/hidden rows
         // (empty cache, no custom driver) are skipped live.
         pageButtons.add(new ArrayList<>(java.util.Arrays.asList(autoTuneBtn, presetBtn, resBtn, aaBtn, motionBlurBtn, dofBtn, fpsBtn, winfgBtn, upscaleBtn, sharpenBtn, drvBtn, hudBtn)));
         pageButtons.add(new ArrayList<>(java.util.Arrays.asList(
-                touchBtn, cameraStickBtn, gamepadBtn, padCustomizeBtn, padPopupBtn, resetPadBtn)));
+                touchBtn, cameraStickBtn, gyroBtn, gyroSensBtn, gyroInvXBtn, gyroInvYBtn, gamepadBtn, padCustomizeBtn, padPopupBtn, resetPadBtn)));
         List<Button> optionRows = new ArrayList<>(java.util.Arrays.asList(
                 langBtn, importBtn, packBtn, importDrvBtn, removeDrvBtn));
         if (clearJitBtn != null) optionRows.add(clearJitBtn);

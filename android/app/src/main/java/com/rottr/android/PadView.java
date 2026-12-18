@@ -101,6 +101,18 @@ public class PadView extends View {
     static final String PREF_PAD_OPACITY = "pad_opacity"; // 20..100 %
     static final String PREF_NATIVE_SCALE = "native_touch_v1_scale"; // 80..120 %
     static final String PREF_HIDE_CAMERA = "hide_camera_stick";
+    // RoTr.x gyro-v1: gyroscope camera/aim, added to the right stick.
+    static final String PREF_GYRO = "rotrx_gyro_on";          // default off
+    static final String PREF_GYRO_SENS = "rotrx_gyro_sens";   // percent 20..300, default 100
+    static final String PREF_GYRO_INV_X = "rotrx_gyro_inv_x";
+    static final String PREF_GYRO_INV_Y = "rotrx_gyro_inv_y";
+    private boolean gyroOn, gyroInvX, gyroInvY, gyroLogged;
+    private float gyroSens = 1f, gyroRx, gyroRy;
+    private android.hardware.SensorManager gyroSm;
+    private final android.hardware.SensorEventListener gyroListener = new android.hardware.SensorEventListener() {
+        @Override public void onSensorChanged(android.hardware.SensorEvent ev) { onGyro(ev.values); }
+        @Override public void onAccuracyChanged(android.hardware.Sensor s, int a) { }
+    };
     // touch-editor-v1: one float pair per moved control,
     // native_touch_v2_pos_<id>_x / _y, centre as a fraction of the
     // view width/height (0..1). Absent id = fixed default position.
@@ -371,9 +383,58 @@ public class PadView extends View {
                     + (customPos.isEmpty() ? 0 : 1) + " count=" + customPos.size());
             recompute(); // neutral touch state either way; hardware stays separate
         }
+        startGyro();
+    }
+
+    private void startGyro() {
+        if (!gyroOn || gyroSm != null) return;
+        try {
+            android.hardware.SensorManager sm = (android.hardware.SensorManager)
+                    getContext().getSystemService(Context.SENSOR_SERVICE);
+            android.hardware.Sensor g = sm != null ? sm.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE) : null;
+            if (g == null) { log("rotrx gyro-v1 no gyroscope sensor"); return; }
+            sm.registerListener(gyroListener, g, android.hardware.SensorManager.SENSOR_DELAY_GAME, handler);
+            gyroSm = sm;
+            log("rotrx gyro-v1 on sens=" + gyroSens + " invX=" + gyroInvX + " invY=" + gyroInvY);
+        } catch (Throwable t) { log("rotrx gyro-v1 start failed " + t); }
+    }
+
+    private void stopGyro() {
+        if (gyroSm != null) { try { gyroSm.unregisterListener(gyroListener); } catch (Throwable ignored) { } }
+        gyroSm = null; gyroRx = gyroRy = 0;
+    }
+
+    /** Angular rate (rad/s) -> right-stick offset. Landscape mapping by the
+     *  display rotation; a finger on the camera stick or a swipe-look wins. */
+    private void onGyro(float[] v) {
+        float nx = 0, ny = 0;
+        boolean active = state == STATE_GAME && !editMode && !hiddenForGamepad
+                && !owned(OWN_CAMERA) && !owned(OWN_SWIPE);
+        if (active) {
+            int rot = android.view.Surface.ROTATION_90;
+            try { if (getDisplay() != null) rot = getDisplay().getRotation(); } catch (Throwable ignored) { }
+            float yaw = v[0], pitch = v[1];
+            if (rot == android.view.Surface.ROTATION_270) { yaw = -yaw; pitch = -pitch; }
+            else if (rot == android.view.Surface.ROTATION_0 || rot == android.view.Surface.ROTATION_180) {
+                yaw = v[1]; pitch = -v[0];
+                if (rot == android.view.Surface.ROTATION_180) { yaw = -yaw; pitch = -pitch; }
+            }
+            float k = 0.55f * gyroSens;
+            nx = Math.abs(yaw) < 0.03f ? 0 : -yaw * k;
+            ny = Math.abs(pitch) < 0.03f ? 0 : pitch * k;
+            if (gyroInvX) nx = -nx;
+            if (gyroInvY) ny = -ny;
+            nx = Math.max(-1f, Math.min(1f, nx));
+            ny = Math.max(-1f, Math.min(1f, ny));
+        }
+        if (Math.abs(nx - gyroRx) < 0.004f && Math.abs(ny - gyroRy) < 0.004f) return;
+        gyroRx = nx; gyroRy = ny;
+        if (!gyroLogged && (nx != 0 || ny != 0)) { gyroLogged = true; log("rotrx gyro-v1 first motion"); }
+        sendPad();
     }
 
     @Override protected void onDetachedFromWindow() {
+        stopGyro();
         handler.removeCallbacks(weaponTimeout);
         handler.removeCallbacks(pulseClear);
         handler.removeCallbacks(swipeDecay); handler.removeCallbacks(swipeLiftClear);
@@ -477,6 +538,10 @@ public class PadView extends View {
             opacity = Math.max(0.2f, Math.min(1f, p.getInt(PREF_PAD_OPACITY, 100) / 100f));
             scale = Math.max(0.80f, Math.min(1.20f, p.getInt(PREF_NATIVE_SCALE, 100) / 100f));
             hideCameraStick = p.getBoolean(PREF_HIDE_CAMERA, false);
+            gyroOn = p.getBoolean(PREF_GYRO, false);
+            gyroSens = Math.max(0.2f, Math.min(3f, p.getInt(PREF_GYRO_SENS, 100) / 100f));
+            gyroInvX = p.getBoolean(PREF_GYRO_INV_X, false);
+            gyroInvY = p.getBoolean(PREF_GYRO_INV_Y, false);
         } catch (Exception e) {
             Log.w("ROTTRRecomp", "[touch] touch-editor-v1 CORRUPT scale/opacity (" + e + "), fallback=defaults");
             opacity = 1f; scale = 1f;
@@ -1098,7 +1163,7 @@ public class PadView extends View {
         if (state == s) return;
         state = s; weaponOpen = false;
         handler.removeCallbacks(weaponTimeout);
-        owner.clear(); emptyStart.clear(); lx = ly = rx = ry = 0; pulseBits = 0;
+        owner.clear(); emptyStart.clear(); lx = ly = rx = ry = 0; pulseBits = 0; gyroRx = gyroRy = 0;
         log("state=" + (s == STATE_NAV ? "nav" : "game") + " (" + why + ")");
         recompute();
     }
@@ -1113,7 +1178,7 @@ public class PadView extends View {
 
     public void clearInput(String why) {
         boolean was = held != 0 || owner.size() > 0;
-        owner.clear(); emptyStart.clear(); lx = ly = rx = ry = 0; pulseBits = 0;
+        owner.clear(); emptyStart.clear(); lx = ly = rx = ry = 0; pulseBits = 0; gyroRx = gyroRy = 0;
         weaponOpen = false;
         handler.removeCallbacks(weaponTimeout);
         handler.removeCallbacks(pulseClear);
@@ -1364,12 +1429,20 @@ public class PadView extends View {
                     try { RottrActivity.nativeKey(vk, want[vk]); } catch (Throwable ignored) { }
                 }
             }
-            try {
-                RottrActivity.nativeSetPad(held & 0xFFFF, (held & LT) != 0 ? 255 : 0,
-                        (held & RT) != 0 ? 255 : 0, (int) (lx * 32767), (int) (ly * 32767),
-                        (int) (rx * 32767), (int) (ry * 32767));
-            } catch (Throwable ignored) { }
+            sendPad();
         }
         invalidate();
+    }
+
+    /** Touch sticks + gyro offset (gyro-v1) to the game's XInput pad. */
+    private void sendPad() {
+        if (editMode) return;
+        float orx = Math.max(-1f, Math.min(1f, rx + gyroRx));
+        float ory = Math.max(-1f, Math.min(1f, ry + gyroRy));
+        try {
+            RottrActivity.nativeSetPad(held & 0xFFFF, (held & LT) != 0 ? 255 : 0,
+                    (held & RT) != 0 ? 255 : 0, (int) (lx * 32767), (int) (ly * 32767),
+                    (int) (orx * 32767), (int) (ory * 32767));
+        } catch (Throwable ignored) { }
     }
 }

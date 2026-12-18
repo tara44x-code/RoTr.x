@@ -118,6 +118,50 @@ public class RottrActivity extends SDLActivity {
         padHandler.removeCallbacks(hidePadPopup);
         padHandler.postDelayed(hidePadPopup, 4000);
     }
+    // ---- RoTr.x splash-v1: the owner's video (muted, looping) from Start
+    // until the game presents its first frames, replacing the bare boot screen.
+    private android.widget.FrameLayout splashHost;
+    private android.widget.VideoView splashVideo;
+
+    private void showSplash() {
+        try {
+            splashHost = new android.widget.FrameLayout(this);
+            splashHost.setBackgroundColor(Color.BLACK);
+            splashHost.setClickable(true); // nothing reaches the pad while booting
+            splashVideo = new android.widget.VideoView(this);
+            splashVideo.setVideoURI(android.net.Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.rotrx_splash));
+            splashVideo.setOnPreparedListener(mp -> {
+                try { mp.setVolume(0f, 0f); mp.setLooping(true); } catch (Throwable ignored) { }
+                splashVideo.start();
+            });
+            splashVideo.setOnErrorListener((mp, what, extra) -> {
+                Log.w("ROTTRRecomp", "rotrx splash-v1 video error " + what + "/" + extra);
+                return true; // black cover stays until the game draws
+            });
+            android.widget.FrameLayout.LayoutParams vlp = new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER);
+            splashHost.addView(splashVideo, vlp);
+            mLayout.addView(splashHost, new RelativeLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            Log.i("ROTTRRecomp", "rotrx splash-v1 shown");
+        } catch (Throwable t) {
+            Log.w("ROTTRRecomp", "rotrx splash-v1 failed " + t);
+            splashHost = null;
+        }
+    }
+
+    private void hideSplash() {
+        final android.widget.FrameLayout h = splashHost;
+        if (h == null) return;
+        splashHost = null;
+        h.animate().alpha(0f).setDuration(600).withEndAction(() -> {
+            try { if (splashVideo != null) splashVideo.stopPlayback(); } catch (Throwable ignored) { }
+            splashVideo = null;
+            if (mLayout != null) mLayout.removeView(h);
+        }).start();
+        Log.i("ROTTRRecomp", "rotrx splash-v1 hidden");
+    }
+
     private LinearLayout bootOverlay;
     private TextView bootTitleView, bootSubView;
     private final long bootStartMs = System.currentTimeMillis();
@@ -130,6 +174,8 @@ public class RottrActivity extends SDLActivity {
             if (st != null && st.length >= 3) {
                 if (st[2] > 0) {
                     bootOverlay.setVisibility(View.GONE);
+                    // splash-v1: the game draws now; let its first frames settle, then fade.
+                    bootHandler.postDelayed(RottrActivity.this::hideSplash, 2500);
                     return;
                 }
                 long comp = st[0], cached = st[1];
@@ -581,6 +627,7 @@ public class RottrActivity extends SDLActivity {
             mLayout.addView(padView,
                     new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+            showSplash(); // splash-v1, below the boot progress text
             /* Non-blocking first-boot AOT precompile indicator; hides automatically on first Vulkan Present */
             bootOverlay = new LinearLayout(this);
             bootOverlay.setOrientation(LinearLayout.HORIZONTAL);

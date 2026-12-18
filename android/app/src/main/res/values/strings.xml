@@ -182,6 +182,10 @@
     <!-- RoTr.x additions -->
     <string name="label_autotune">🎯 ضبط تلقائي للجهاز</string>
     <string name="autotune_done">انضبطت حسب جهازك: الدقة %1$s · الجودة %2$s · %3$s فريم · SGSR + FXAA</string>
+    <string name="label_gyro">الجايروسكوب (كاميرا وتصويب)</string>
+    <string name="label_gyro_sens">حساسية الجايروسكوب</string>
+    <string name="label_gyro_inv_x">عكس يمين ويسار</string>
+    <string name="label_gyro_inv_y">عكس فوك وجوه</string>
     <string name="label_licenses">التراخيص</string>
     <string name="upd_checking">دا أدوّر على تحديث…</string>
     <string name="upd_none">عندك آخر نسخة (%1$s).</string>
