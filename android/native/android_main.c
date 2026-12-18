@@ -132,7 +132,7 @@ static void on_fault(int sig, siginfo_t *si, void *uc)
 
 void w64_shutdown(int code)
 {
-    { extern void w64_log_always(const char*, ...); w64_log_always("[gfx-proof] adreno660-v1 exit %d", code); }
+    w64_log("[android] exit %d", code);
     _exit(code);
 }
 
@@ -157,7 +157,7 @@ static void *game_thread(void *arg)
     (void)arg;
     if (w64_load(w64_gamedir)) { w64_log("[android] cannot load the game from %s", w64_gamedir); g_rc = 2; return NULL; }
     g_rc = w64_run_entry();
-    { extern void w64_log_always(const char*, ...); w64_log_always("[gfx-proof] adreno660-v1 game returned %d", g_rc); }
+    w64_log("[android] game returned %d", g_rc);
     w64_shutdown(g_rc);
     return NULL;
 }
@@ -730,66 +730,6 @@ static void mkdirs(const char *path)
     mkdir(buf, 0777);
 }
 
-#ifdef ROTTR_DXVK19
-/* a6xx-conservative-v1 (issue #1, Adreno 660 black screen, libmain19
- * ONLY -- the modern backend and every 7xx/8xx phone keep today's exact
- * settings). CI55 evidence: bundled Turnip loads, device/swapchain/first
- * frames succeed, then the game stalls with CPU/GPU near idle waiting on
- * one unnamed thread. Cause is unproven; what IS proven in
- * gfx/dxvk/prepare.py is that the 1.9 backend runs this phone on defaults
- * tuned on a much newer Adreno, none of them upstream DXVK behaviour:
- *   HP_DXVK_NO_ROBUST    unset = robustBuffer/ImageAccess OFF on Android
- *                        ("0" is the value that re-enables the bounds
- *                        checks: hpNoRobust = empty || != "0")
- *   HP_DXVK_TBDR_OPT     default 1 = deferred-clear selection, store-op
- *                        none, fullscreen-overwrite dont-care, and the
- *                        RP-safe deferred implicit flush derived from it
- *   HP_DXVK_RP_OPT       default 2 = self-subpass dependency omitted and
- *                        external dependency stages narrowed
- *   HP_DXVK_IMPLICIT_FLUSH set to 0 above = no timer-driven flush at a
- *                        render-target change
- *   HP_DXVK_EDS          unset = VK_EXT_extended_dynamic_state kept
- *                        ("0" disables the extension)
- * On Adreno 6xx only, all five go back to the conservative upstream
- * behaviour before any DXVK device exists. This is barriers / robust
- * access / submission boundaries, NOT graphics quality: resolution,
- * preset, textures and effects are untouched, and async pipeline
- * compilation stays on (disabling it would confound the test and add
- * hitches; inflight-v1 names a pipeline-cache lock if that is the wait).
- * overwrite=1 so the HP_DXVK_IMPLICIT_FLUSH=0 default above cannot win.
- * Detection mirrors vk_driver.cpp isTurnipAutoGpu: "adreno", then the
- * first digit after it ('6' = 6xx), so "Adreno (TM) 660" and
- * "Adreno660v2" both match and 7xx/8xx never do. */
-static void a6xx_conservative_profile(void)
-{
-    const char *gpu = rottrGetDetectedGpu();
-    if (!gpu) return;
-    const char *p = strcasestr(gpu, "adreno");
-    if (!p) return;
-    for (p += 6; *p && (*p < '0' || *p > '9'); p++) {}
-    if (*p != '6') return;
-    setenv("HP_DXVK_NO_ROBUST", "0", 1);
-    setenv("HP_DXVK_TBDR_OPT", "0", 1);
-    setenv("HP_DXVK_RP_OPT", "0", 1);
-    setenv("HP_DXVK_IMPLICIT_FLUSH", "0", 1); /* a6xx-v2: CI56 flush=1 stalled earlier (11 vs 36 presents) in OMSetRenderTargets, whose first step is FlushImplicit */
-    setenv("HP_DXVK_EDS", "0", 1);
-    /* a6xx-v3 (issue #1, CI62 660 + CI62 650 logs): both phones stall at
-     * 11 presents with the render thread blocked inside UpdateSubresource
-     * (DeviceContext slot 48, seq unchanged across dumps) while the OMSet
-     * stage counters are balanced 284/284 -- the render-target flush is
-     * exonerated. The first step of UpdateSubresource is FlushImplicit,
-     * an optional optimisation flush; skip it (and ExecuteCommandList's)
-     * on 6xx. dxvk-stage-v2 counters below name whether the stall then
-     * moves into the base update itself. */
-    setenv("HP_DXVK_FULL_NO_IFLUSH", "1", 1);
-    /* a6xx-v4 (issue #1 CI65 650): first Present OK, then DEVICE_RESET;
-     * clean install was async-compiling pipelines. Disable async on 6xx
-     * only; device-reset-v1 capture names the reason if it still resets. */
-    setenv("DXVK_ASYNC", "0", 1);
-    w64_log_always("[gfx-proof] a6xx-conservative-v4 robust=on tbdr=0 rp-opt=0 implicit-flush=0 full-no-iflush=1 eds=0 async=0 gpu=%s", gpu);
-}
-#endif
-
 __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 {
     env_from_property();
@@ -841,7 +781,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
          * log: two launches, only the second one's marker survived). */
         if (freopen(errp, "a", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
     }
-    fprintf(stderr, "===== launch =====\n[core] core-only-v1 load-v1 hang-v2 fix=fix-v1 loggers-off-v2 adreno660-v1=bundled-turnip-extract+sparse-proof stall-watch-v1=default-sparse session=%s (invalid semaphore rejected like Windows, full harvest)\n", g_session);
+    fprintf(stderr, "===== launch =====\n[core] core-only-v1 load-v1 hang-v2 fix=fix-v1 loggers-off-v2 session=%s (invalid semaphore rejected like Windows, full harvest)\n", g_session);
     fflush(stderr);
     /* Boot verbose until first Present (core.c); freeze watchdog stays armed after. */
     {
@@ -873,9 +813,6 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     rottr_dxvk_modern_init();   /* wire both DXVK 3.2.1 libraries before driver selection */
 #endif
     rottrLoadCustomVulkanDriver(vk_tmp ? vk_tmp : w64_userdir);
-#ifdef ROTTR_DXVK19
-    a6xx_conservative_profile();   /* GPU is detected now; no DXVK device exists yet */
-#endif
     int is_panvk = (rottrGetVulkanDriverSummary() && strcasestr(rottrGetVulkanDriverSummary(), "panvk"))
                 || (rottrGetDetectedGpu() && strcasestr(rottrGetDetectedGpu(), "panvk"));
     if (is_panvk) {
@@ -942,7 +879,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     /* fix-v1: one always-emitted session line (the w64_log diag lines below
      * vanish under W64_LOG=0), so every exported log names its build batch,
      * session, render size, cap, CPU count and driver. */
-    w64_log_always("[gfx-proof] adreno660-v1 fix=fix-v1 session=%s render=%dx%d preset=%s cap=%d cpus=%ld gpu=%s driver=%s",
+    w64_log_error("[diag] fix=fix-v1 session=%s render=%dx%d preset=%s cap=%d cpus=%ld gpu=%s driver=%s",
                   g_session, g_sw, g_sh, preset, fps_cap, sysconf(_SC_NPROCESSORS_ONLN),
                   rottrGetDetectedGpu() ? rottrGetDetectedGpu() : "?",
                   rottrGetVulkanDriverSummary() ? rottrGetVulkanDriverSummary() : "?");

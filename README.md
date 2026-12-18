@@ -1,12 +1,15 @@
 # RoTr.x
 
-RoTr.x is a fork of [Rinto02/rise-of-the-tomb-raider-android-aot](https://github.com/Rinto02/rise-of-the-tomb-raider-android-aot) (MIT), branch `modern-dxvk` (includes release v0.2.0). It adds an Arabic tablet launcher, an in-game trainer and extra tools. All credit for the AOT port, runtime and DXVK work goes to the upstream authors. No game files are included: use your own legally owned PC copy.
+RoTr.x is a fork of [Rinto02/rise-of-the-tomb-raider-android-aot](https://github.com/Rinto02/rise-of-the-tomb-raider-android-aot) (MIT), release tag `v0.2.0` (the build the owner measured at 54-60 FPS). It adds an Arabic tablet launcher, an in-game trainer and extra tools. All credit for the AOT port, runtime and DXVK work goes to the upstream authors. No game files are included: use your own legally owned PC copy.
 
 - Package: `com.rotrx.android`. It installs next to the upstream app and does not replace it.
 - APK: https://github.com/tara44x-code/RoTr.x/releases/download/latest/RoTr.x.apk
 
 ---
 
+# Rise of the Tomb Raider Android — Native AOT Port (on-device precompiled AOT, no JIT during gameplay)
+
+**This is a native ARM64 Android port — not an emulator, and not a Wine / Box64 / GameHub wrapper.** At first launch the game code from your own PC copy is precompiled on-device to native ARM64 (AOT), then locked; gameplay runs native code with no JIT, inside a clean-room Win64 runtime (HLE) with a Direct3D 11 to Vulkan graphics backend. To be technically honest: it is not a source port — no original source code was used.
 # Rise of the Tomb Raider Android — Native AOT Port (on-device precompiled AOT, no JIT during gameplay)
 
 **This is a native ARM64 Android port — not an emulator, and not a Wine / Box64 / GameHub wrapper.** At first launch the game code from your own PC copy is precompiled on-device to native ARM64 (AOT), then locked; gameplay runs native code with no JIT, inside a clean-room Win64 runtime (HLE) with a Direct3D 11 to Vulkan graphics backend. To be technically honest: it is not a source port — no original source code was used.
@@ -67,10 +70,9 @@ Earlier real device capture, 2026-12-15: Redmi Turbo 4 Pro / Adreno 825, HUD **1
 
 ## Install
 1. Install the release APK (ARM64 Android).
-2. Import your own PC game folder in the launcher. Import copies the game into the app's own storage (internal or SD card, whichever has more free space) and the game runs from that copy — it never runs from the shared folder you picked, because the game opens its files by real path and shared/SAF storage is slower and not directly openable. Once the game reaches the menu, you can delete the original folder/ZIP from shared storage to free the duplicate space. Alternatively, move (don't copy) the game folder to `Android/media/com.rottr.android/game` and the launcher will detect it there, where file managers can reach it for mods/DLC. Choose only one location: if both an imported copy and an Android/media copy exist, the imported copy is used and the other is duplicate dead space (the launcher now warns and names both). Saves are always in private app storage, never SD/Android/media. Uninstalling deletes the game copy — including Android/media — and saves, so export saves and keep your PC copy before uninstalling.
+2. Import your own PC game folder in the launcher.
 3. First launch precompiles the AOT cache on your phone — let it finish.
 4. System Vulkan is the safe first test. An imported custom driver is the experimental path.
-5. Saves live in private app storage (fast, not shared storage). **Uninstalling the app deletes the imported game copy and the saves** — use Options → Export Saves to Download for a backup, and keep your PC copy safe.
 
 ## Credits
 - **zwaetschge** — [resident-evil-2-android](https://github.com/zwaetschge/resident-evil-2-android) runtime architecture (MIT), via the author's Shadow of the Tomb Raider Android port

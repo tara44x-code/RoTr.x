@@ -24,7 +24,6 @@ extern "C" {
 extern char w64_userdir[1024];
 void w64_log(const char* fmt, ...);
 void w64_log_error(const char* fmt, ...);
-void w64_log_always(const char* fmt, ...);
 int w64_log_enabled(void);
 void* hp_wsi_host_open(uint32_t w, uint32_t h);
 void* hp_wsi_window_handle(void);
@@ -60,11 +59,7 @@ template <class T, class M> int vidx(M T::*pm) {
 struct Slot { int idx, kind; };
 
 // Is `self` (exactly) an object of interface T, and fn its method at one of the slots?
-// inflight-v1: on a match also report the interface label, slot index and
-// vtable, so the freeze watchdog can name a blocked call (interface +
-// slot) instead of a bare host address. First call per method only.
-template <class T> int probe(void* self, uint64_t fn, const Slot* slots, int n,
-                             const char* label, const char** iface, int* idx, uint64_t* vtout) {
+template <class T> int probe(void* self, uint64_t fn, const Slot* slots, int n) {
     IUnknown* u = static_cast<IUnknown*>(self);
     void** vt0 = *reinterpret_cast<void***>(self);
     int cand = 0;       // only ask the object (QueryInterface) when fn sits in one of the slots
@@ -86,10 +81,7 @@ template <class T> int probe(void* self, uint64_t fn, const Slot* slots, int n,
     for (int i = 0; i < n; i++)
         if (slots[i].idx >= 0 &&
             w64_native_image(reinterpret_cast<uint64_t>(vt + slots[i].idx)) &&
-            reinterpret_cast<uint64_t>(vt[slots[i].idx]) == fn) {
-            *iface = label; *idx = slots[i].idx; *vtout = reinterpret_cast<uint64_t>(vt);
-            return slots[i].kind;
-        }
+            reinterpret_cast<uint64_t>(vt[slots[i].idx]) == fn) return slots[i].kind;
     return 0;
 }
 
@@ -422,9 +414,7 @@ extern "C" uint64_t hp_native_trace(int kind, uint64_t fn, const uint64_t* a) {
     return call();
 }
 
-extern "C" int hp_native_classify(void* self, uint64_t fn, const char** iface, int* idx, uint64_t* vt) {
-    /* inflight-v1 out-params: label/slot/vtable for the freeze dump. */
-    *iface = nullptr; *idx = -1; *vt = *reinterpret_cast<uint64_t*>(self);
+extern "C" int hp_native_classify(void* self, uint64_t fn) {
     static const Slot ctx[] = {
         { vidx(&ID3D11DeviceContext::ClearDepthStencilView), NK_CLEAR_DSV },
         { vidx(&ID3D11DeviceContext::SetResourceMinLOD), NK_SET_MINLOD },
@@ -459,13 +449,13 @@ extern "C" int hp_native_classify(void* self, uint64_t fn, const char** iface, i
                 output[0].idx, output[1].idx);
     }
     int k;
-    if ((k = probe<ID3D11DeviceContext>(self, fn, ctx, 3, "ID3D11DeviceContext", iface, idx, vt))) return k;
+    if ((k = probe<ID3D11DeviceContext>(self, fn, ctx, 3))) return k;
     if (getenv("HP_TEXLOG") || getenv("HP_RESLOG")) {
         static const Slot dev[] = {
             { vidx(&ID3D11Device::CreateTexture2D), NK_TEX2D }, { vidx(&ID3D11Device::CreateTexture1D), NK_TEX1D },
             { vidx(&ID3D11Device::CreateTexture3D), NK_TEX3D }, { vidx(&ID3D11Device::CreateBuffer), NK_BUF },
         };
-        if ((k = probe<ID3D11Device>(self, fn, dev, 4, "ID3D11Device", iface, idx, vt))) return k;
+        if ((k = probe<ID3D11Device>(self, fn, dev, 4))) return k;
     }
     if (trace_on()) {
         static const Slot tr[] = {
@@ -477,17 +467,17 @@ extern "C" int hp_native_classify(void* self, uint64_t fn, const char** iface, i
             { vidx(&ID3D11DeviceContext::DrawIndexedInstanced), NK_TR_DII },
             { vidx(&ID3D11DeviceContext::DrawInstanced), NK_TR_DIN },
         };
-        if ((k = probe<ID3D11DeviceContext1>(self, fn, tr, 7, "ID3D11DeviceContext1", iface, idx, vt))) return k;
+        if ((k = probe<ID3D11DeviceContext1>(self, fn, tr, 7))) return k;
     }
-    if ((k = probe<IDXGIAdapter4>(self, fn, adapter, 5, "IDXGIAdapter4", iface, idx, vt))) return k;
-    if ((k = probe<IDXGIAdapter1>(self, fn, adapter, 3, "IDXGIAdapter1", iface, idx, vt))) return k;
-    if ((k = probe<IDXGIOutput6>(self, fn, output, 2, "IDXGIOutput6", iface, idx, vt))) return k;
-    if ((k = probe<IDXGIOutput>(self, fn, output, 1, "IDXGIOutput", iface, idx, vt))) return k;
-    if ((k = probe<IDXGISwapChain1>(self, fn, swap, 3, "IDXGISwapChain1", iface, idx, vt))) return k;
-    if ((k = probe<IDXGISwapChain>(self, fn, swap, 3, "IDXGISwapChain", iface, idx, vt))) return k;
-    if ((k = probe<IDXGIFactory2>(self, fn, factory, 4, "IDXGIFactory2", iface, idx, vt))) return k;
-    if ((k = probe<IDXGIFactory1>(self, fn, factory, 4, "IDXGIFactory1", iface, idx, vt))) return k;
-    if ((k = probe<IDXGIFactory>(self, fn, factory, 3, "IDXGIFactory", iface, idx, vt))) return k;
+    if ((k = probe<IDXGIAdapter4>(self, fn, adapter, 5))) return k;
+    if ((k = probe<IDXGIAdapter1>(self, fn, adapter, 3))) return k;
+    if ((k = probe<IDXGIOutput6>(self, fn, output, 2))) return k;
+    if ((k = probe<IDXGIOutput>(self, fn, output, 1))) return k;
+    if ((k = probe<IDXGISwapChain1>(self, fn, swap, 3))) return k;
+    if ((k = probe<IDXGISwapChain>(self, fn, swap, 3))) return k;
+    if ((k = probe<IDXGIFactory2>(self, fn, factory, 4))) return k;
+    if ((k = probe<IDXGIFactory1>(self, fn, factory, 4))) return k;
+    if ((k = probe<IDXGIFactory>(self, fn, factory, 3))) return k;
     // Fast register-only dispatch for hot ID3D11DeviceContext1 methods (avoids 10 guest stack reads/call)
     static const Slot ctx_fast[] = {
         { vidx(&ID3D11DeviceContext::VSSetConstantBuffers), NK_REG4 },
@@ -564,24 +554,7 @@ extern "C" int hp_native_classify(void* self, uint64_t fn, const char** iface, i
         { vidx(&ID3D11DeviceContext::ResolveSubresource), NK_REG8 },
         { vidx(&ID3D11DeviceContext1::ClearView), NK_REG8 },
     };
-    if ((k = probe<ID3D11DeviceContext1>(self, fn, ctx_fast, (int)(sizeof ctx_fast / sizeof ctx_fast[0]), "ID3D11DeviceContext1", iface, idx, vt))) return k;
-    /* inflight-v1 generic fallback: most methods (device creation calls,
-     * resource/view/query objects, IUnknown) match no probe above, and a
-     * stall inside one is exactly what the freeze dump must name. No
-     * interface label is claimed (iface stays NULL), but the slot this fn
-     * occupies in the object's own vtable plus the vtable address identify
-     * it offline. Bounded at 192 slots (the largest D3D11/DXGI vtable here
-     * is well under that), every slot address checked against the
-     * registered host images before it is read, stopping where the image
-     * ends -- a small vtable at a segment end is never read past. First
-     * call per method only, so the scan costs nothing in gameplay. */
-    {
-        void** v = *reinterpret_cast<void***>(self);
-        for (int i = 0; i < 192; i++) {
-            if (!w64_native_image(reinterpret_cast<uint64_t>(v + i))) break;
-            if (reinterpret_cast<uint64_t>(v[i]) == fn) { *idx = i; break; }
-        }
-    }
+    if ((k = probe<ID3D11DeviceContext1>(self, fn, ctx_fast, (int)(sizeof ctx_fast / sizeof ctx_fast[0])))) return k;
     return NK_GENERIC;
 }
 
@@ -682,7 +655,7 @@ extern "C" int32_t hp_d3d11_create_device(void* adapter, uint32_t driver, uint32
                 n += size_t(std::snprintf(lv + n, sizeof lv - n, "%s%#x", i ? "," : "",
                                           unsigned(static_cast<const uint32_t*>(levels)[i])));
         }
-        w64_log_always("[gfx-proof] create-device adapter=%p driver=%u flags=%#x sdk=%u levels=%u [%s] out-device=%d out-level=%d out-context=%d probe=%d",
+        w64_log_error("[d3d11] dxvk-modern-v3 create-device adapter=%p driver=%u flags=%#x sdk=%u levels=%u [%s] out-device=%d out-level=%d out-context=%d probe=%d",
                       adapter, driver, flags, sdk, nlevels, lv,
                       device != nullptr, level != nullptr, context != nullptr,
                       !device && !context);
@@ -693,8 +666,8 @@ extern "C" int32_t hp_d3d11_create_device(void* adapter, uint32_t driver, uint32
                                    reinterpret_cast<ID3D11DeviceContext**>(context));
     unsigned fl = level ? *static_cast<const uint32_t*>(level) : 0;
     if (!fl && device && *device) fl = static_cast<ID3D11Device*>(*device)->GetFeatureLevel();
-    w64_log_always("[gfx-proof] adreno660-v1 D3D11CreateDevice(adapter %p, driver %u, flags %#x, %u levels) -> %#x, feature level %#x device=%p context=%p",
-            adapter, driver, flags, nlevels, unsigned(hr), fl, device ? *device : nullptr, context ? *context : nullptr);
+    w64_log("[d3d11] D3D11CreateDevice(adapter %p, driver %u, flags %#x, %u levels) -> %#x, feature level %#x",
+            adapter, driver, flags, nlevels, unsigned(hr), fl);
     if (FAILED(hr))
         w64_log_error("[d3d11] D3D11CreateDevice failed hr=%#x adapter=%p driver=%u flags=%#x levels=%u",
                       unsigned(hr), adapter, driver, flags, nlevels);
@@ -709,8 +682,8 @@ extern "C" void hp_swapchain_desc_log(void* sc, const char* when) {
     DXGI_SWAP_CHAIN_DESC d{};
     HRESULT hr = static_cast<IDXGISwapChain*>(sc)->GetDesc(&d);
     if (FAILED(hr)) { w64_log_error("[dxgi] %s actual: GetDesc -> %#x", when, unsigned(hr)); return; }
-    w64_log_error("[dxgi] %s actual sc=%p %ux%u fmt %u refresh %u/%u msaa %u/%u usage %#x %u buffers effect %u flags %#x windowed %d",
-                  when, sc, d.BufferDesc.Width, d.BufferDesc.Height, unsigned(d.BufferDesc.Format),
+    w64_log_error("[dxgi] %s actual %ux%u fmt %u refresh %u/%u msaa %u/%u usage %#x %u buffers effect %u flags %#x windowed %d",
+                  when, d.BufferDesc.Width, d.BufferDesc.Height, unsigned(d.BufferDesc.Format),
                   d.BufferDesc.RefreshRate.Numerator, d.BufferDesc.RefreshRate.Denominator,
                   d.SampleDesc.Count, d.SampleDesc.Quality, unsigned(d.BufferUsage), d.BufferCount,
                   unsigned(d.SwapEffect), d.Flags, int(d.Windowed));
@@ -724,8 +697,8 @@ extern "C" int32_t hp_dxgi_create_factory(uint32_t flags, const void* riid, void
     std::lock_guard<std::mutex> lk(g_dxgi_factory_mu);
     if (!g_dxgi_factory) {
         HRESULT hr = CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&g_dxgi_factory));
-        w64_log_always("[gfx-proof] adreno660-v1 CreateDXGIFactory(flags %#x) -> %#x %p", flags, unsigned(hr), g_dxgi_factory);
-        if (FAILED(hr) || !g_dxgi_factory) { *out = nullptr; return FAILED(hr) ? hr : E_FAIL; }
+        w64_log("[dxgi] CreateDXGIFactory(flags %#x) -> %#x %p", flags, unsigned(hr), g_dxgi_factory);
+        if (FAILED(hr)) { *out = nullptr; return hr; }
     }
     return g_dxgi_factory->QueryInterface(*static_cast<const IID*>(riid), out);
 }
@@ -927,17 +900,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
         prev_t = pt1;
     }
     if (hr != S_OK && !(flags & DXGI_PRESENT_TEST)) {
-        if (bad++ < 20) w64_log_always("[dxgi] movie-proof-v1 Present error #%lu (sync %u flags %#x) -> %#x", n, sync, flags, unsigned(hr));
-        { static HRESULT last_hr = S_OK;
-          if (hr != last_hr) { last_hr = hr;
-            IDXGISwapChain* sc = nullptr; ID3D11Device* dev = nullptr; HRESULT reason = E_FAIL;
-            if (SUCCEEDED(static_cast<IUnknown*>(self)->QueryInterface(__uuidof(IDXGISwapChain), reinterpret_cast<void**>(&sc))) && sc) {
-                sc->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&dev));
-                if (dev) reason = dev->GetDeviceRemovedReason();
-            }
-            w64_log_always("[gfx-proof] device-reset-v1 present=#%lu hr=%#x removed-reason=%#x sc=%p dev=%p sync=%u flags=%#x", n, unsigned(hr), unsigned(reason), (void*)sc, (void*)dev, sync, flags);
-            if (dev) dev->Release(); if (sc) sc->Release();
-          } }
+        if (bad++ < 20) w64_log("[dxgi] Present #%lu (sync %u flags %#x) -> %#x", n, sync, flags, unsigned(hr));
         IDXGISwapChain2* sc2 = nullptr;
         if (SUCCEEDED(static_cast<IUnknown*>(self)->QueryInterface(__uuidof(IDXGISwapChain2), reinterpret_cast<void**>(&sc2))) && sc2) {
             HANDLE h = sc2->GetFrameLatencyWaitableObject();
@@ -950,8 +913,8 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
      * 2026-12-13 23:49 black-screen log. Sparse (1/100/1000, then ~1/min
      * at 60 fps), so no gameplay cost. */
     { static uint64_t fp0 = 0; if (!fp0) fp0 = mono_ns();
-      if (n == 1 || n == 10 || n == 50 || n == 100 || n == 1000 || n % 3600 == 0)
-          w64_log_always("[gfx-proof] %lu presents at +%.1fs since first Present", n, (mono_ns() - fp0) / 1e9); }
+      if (n == 1 || n == 100 || n == 1000 || n % 3600 == 0)
+          w64_log_error("[load] %lu presents at +%.1fs since first Present", n, (mono_ns() - fp0) / 1e9); }
     static struct timespec t0;
     if (n % 300 == 1) {
         struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);

@@ -122,8 +122,6 @@ bool FrameGen::init(const DeviceDispatch* dd, const InstanceDispatch* id,
     si.magFilter = si.minFilter = VK_FILTER_LINEAR;
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     VKOK(dd_->CreateSampler(device_, &si, nullptr, &linear_));
-    si.magFilter = si.minFilter = VK_FILTER_NEAREST;
-    VKOK(dd_->CreateSampler(device_, &si, nullptr, &nearest_));
 
     // descriptor pool sized generously for our per-frame sets.
     VkDescriptorPoolSize sizes[] = {
@@ -265,8 +263,7 @@ void FrameGen::destroy() {
     gmBuffersReady_ = false;
     if (descPool_) dd_->DestroyDescriptorPool(device_, descPool_, nullptr);
     if (linear_) dd_->DestroySampler(device_, linear_, nullptr);
-    if (nearest_) dd_->DestroySampler(device_, nearest_, nullptr);
-    descPool_ = VK_NULL_HANDLE; linear_ = VK_NULL_HANDLE; nearest_ = VK_NULL_HANDLE; device_ = VK_NULL_HANDLE; ready_ = false;
+    descPool_ = VK_NULL_HANDLE; linear_ = VK_NULL_HANDLE; device_ = VK_NULL_HANDLE; ready_ = false;
 }
 
 } // namespace winfg

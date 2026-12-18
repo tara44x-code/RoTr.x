@@ -6,8 +6,11 @@ Actions, and the APK is downloaded from the release. The owner expects every cha
 before delivery, and honesty about what was only tested on the host and not on the device.
 
 ## Project
-- Fork of the MIT project `Rinto02/rise-of-the-tomb-raider-android-aot`, branch `modern-dxvk` at
-  `38cbba1cb8aeb6cdf703e50e93fd0a1cfb353257` (2026-12-17). Upstream `main` does NOT contain release
+- Fork of the MIT project `Rinto02/rise-of-the-tomb-raider-android-aot`. Since rotrx.8 the base is the
+  release tag `v0.2.0` = `4b68c4004859cdfb39c9e60d0cd73ecb7c10f111`: the owner measured the upstream
+  v0.2.0 APK at 54-60 FPS in gameplay on the REDMAGIC Astra, while our builds on `modern-dxvk` 38cbba1
+  ran 11-22 FPS in the same areas even with the game's own lowest settings. rotrx.3-.7 were on
+  `modern-dxvk`. Do not move the base forward again without an owner FPS comparison. Upstream `main` does NOT contain release
   v0.2.0 (real graphics registry, Win-FG x2, SGSR1/FSR1, DXVK 3.2.1); `modern-dxvk` does. rotrx.1/.2 were
   wrongly based on `main`; rotrx.3 rebased everything onto `modern-dxvk`.
 - Reusable patch scripts for the launcher live in the chat history only; re-derive from the diff
@@ -93,6 +96,8 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.8: rebased on tag v0.2.0; autotune upscale OFF (upstream default), marker rotrx_autotuned_v3.
+  No hide-camera-stick / swipe-look (they came with modern-dxvk). Patch scripts were re-applied.
 - 0.2.0-rotrx.7: perf-v1 preset and one-time retune.
 - 0.2.0-rotrx.6: looping launcher background effect.
 - 0.2.0-rotrx.5: trainer-v1 (guided scans + freeze + engine report).

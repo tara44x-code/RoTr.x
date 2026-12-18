@@ -13,7 +13,7 @@ android {
         // strictly newer versionCode and installs as an in-place update
         // (same stable signing key) without wiping imported game data.
         versionCode = System.getenv("ROTTR_VERSION_CODE")?.toIntOrNull() ?: 19
-        versionName = "0.2.0-rotrx.7"
+        versionName = "0.2.0-rotrx.8"
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { buildConfig = true }

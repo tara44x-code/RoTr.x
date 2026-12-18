@@ -73,13 +73,6 @@ bool winfg_log_enabled() {
     std::fprintf(stderr, "\n"); \
     std::fflush(stderr); \
   } } while (0)
-// winfg-proof-v1: sparse always-on proof (requested/gate/ACTIVE/every-600
-// summary only). loggers-off-v2 hid every gate, so a System-driver report
-// (S24 Ultra, 2026-12-16) could not name why FG never activated.
-#define WPROOF(...) do { \
-    __android_log_print(ANDROID_LOG_INFO, "ROTTRWinFG", __VA_ARGS__); \
-    std::fprintf(stderr, "[winfg-proof] " __VA_ARGS__); \
-    std::fprintf(stderr, "\n"); std::fflush(stderr); } while (0)
 
 // HUD counters. input = real presents that reached the hook, output =
 // successful downstream vkQueuePresentKHR calls (real + generated), so the
@@ -95,7 +88,7 @@ bool fg_enabled() {
     const char* e = std::getenv("ROTTR_WINFG");
     g_enabled = (e && std::atoi(e) == 2) ? 1 : 0;
     if (g_enabled) g_state.store(1);
-    WPROOF("winfg-proof-v1 Win-FG x2 %s (ROTTR_WINFG=%s) model=3 alpha=0.50 single-flight=1",
+    WLOG("winfg-v1 Win-FG x2 %s (ROTTR_WINFG=%s) model=3 alpha=0.50 single-flight=1",
          g_enabled ? "requested" : "off", (e && *e) ? e : "<unset>");
   }
   return g_enabled != 0;
@@ -106,7 +99,7 @@ int upscale_mode() {
     g_upscale = e && !std::strcmp(e, "sgsr1") ? 1
               : e && !std::strcmp(e, "fsr1") ? 2 : 0;
     const char* s = std::getenv("ROTTR_UPSCALE_SHARP");
-    WPROOF("upscale-proof-v1 mode=%s (ROTTR_UPSCALE=%s) sharpen=%s surface=%s spatial-only=1 fsr2=missing-motion-vectors-depth-jitter",
+    WLOG("upscale-v1 mode=%s (ROTTR_UPSCALE=%s) sharpen=%s surface=%s spatial-only=1 fsr2=missing-motion-vectors-depth-jitter",
          g_upscale == 1 ? "sgsr1" : g_upscale == 2 ? "fsr1" : "off",
          (e && *e) ? e : "<unset>", (s && *s) ? s : "default",
          std::getenv("ROTTR_SURFACE_SIZE") ? std::getenv("ROTTR_SURFACE_SIZE") : "<unset>");
@@ -267,11 +260,6 @@ struct State {
     VkDeviceMemory inter_mem[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
     VkImageView inter_view[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
     VkFramebuffer inter_fb[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
-    // srgb-copy-v1: panel UNORM final (SRGB swapchain only), raw-copied out.
-    VkImage final_img[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
-    VkDeviceMemory final_mem[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
-    VkImageView final_view[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
-    VkFramebuffer final_fb[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
     VkDescriptorSet sets[4] = {};
     VkQueryPool queries = VK_NULL_HANDLE;
     bool queries_written = false;
@@ -279,13 +267,12 @@ struct State {
   UpSlot up_slots[3];
   int up_slot_idx = 0;
   uint64_t upscaled = 0, up_fallback = 0;
-  bool blit_checked = false, blit_ok = false;
   double up_gpu_ms_ema = -1;
 };
 State g;
 
 void disable_fg(const char* reason) {
-  if (!g.disabled) WPROOF("winfg-proof-v1 disabled, game continues without FG: %s", reason);
+  if (!g.disabled) WLOG("winfg-v1 disabled, game continues without FG: %s", reason);
   g.disabled = true;
   g.disabled_reason = reason;
   g_state.store(0);
@@ -374,27 +361,6 @@ VkExtent2D work_extent() {
   return upscale_on() && g.src_extent.width ? g.src_extent : g.extent;
 }
 
-// srgb-copy-v1: System DXVK 1.9 picks an SRGB swapchain (43) holding
-// display-encoded bytes; Turnip picks UNORM 37. Never run the shaders
-// through SRGB views (8-bit linear intermediates, banding) and never
-// blit UNORM into SRGB (double encode): vkCmdCopyImage between sibling
-// 32-bit formats is raw, so copy bytes in, run the proven encoded-space
-// math on UNORM work images, copy bytes back. DXVK and its views are
-// untouched; UNORM swapchains keep the exact old paths.
-VkFormat work_format() {
-  switch (g.format) {
-    case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_R8G8B8A8_SRGB:
-      return VK_FORMAT_R8G8B8A8_UNORM;
-    case VK_FORMAT_B8G8R8A8_UNORM: case VK_FORMAT_B8G8R8A8_SRGB:
-      return VK_FORMAT_B8G8R8A8_UNORM;
-    default: return VK_FORMAT_UNDEFINED;
-  }
-}
-bool srgb_swap() {
-  return g.format == VK_FORMAT_R8G8B8A8_SRGB ||
-         g.format == VK_FORMAT_B8G8R8A8_SRGB;
-}
-
 bool make_image(VkFormat fmt, VkImageUsageFlags usage, VkExtent2D ext,
                 VkImage* img, VkDeviceMemory* mem, VkImageView* view,
                 const char* what) {
@@ -421,36 +387,28 @@ bool make_image(VkFormat fmt, VkImageUsageFlags usage, VkExtent2D ext,
   for (uint32_t t = 0; t < mp.memoryTypeCount; t++)
     if ((req.memoryTypeBits & (1u << t)) &&
         (mp.memoryTypes[t].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) { type = t; break; }
-  auto cleanup = [&] {
-    if (*view) dev_fn<PFN_vkDestroyImageView>("vkDestroyImageView")(g.device, *view, nullptr);
-    if (*img) dev_fn<PFN_vkDestroyImage>("vkDestroyImage")(g.device, *img, nullptr);
-    if (*mem) dev_fn<PFN_vkFreeMemory>("vkFreeMemory")(g.device, *mem, nullptr);
-    *img = VK_NULL_HANDLE; *mem = VK_NULL_HANDLE; *view = VK_NULL_HANDLE;
-    return false;
-  };
-  if (type == UINT32_MAX) { WPROOF("upscale-proof-v1 %s: no device-local memory type", what); return cleanup(); }
+  if (type == UINT32_MAX) { WLOG("%s: no device-local memory type", what); return false; }
   VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
   ai.allocationSize = req.size; ai.memoryTypeIndex = type;
   r = dev_fn<PFN_vkAllocateMemory>("vkAllocateMemory")(g.device, &ai, nullptr, mem);
-  if (r != VK_SUCCESS) { WPROOF("upscale-proof-v1 %s: vkAllocateMemory failed (%d)", what, int(r)); return cleanup(); }
+  if (r != VK_SUCCESS) { WLOG("%s: vkAllocateMemory failed (%d)", what, int(r)); return false; }
   r = dev_fn<PFN_vkBindImageMemory>("vkBindImageMemory")(g.device, *img, *mem, 0);
-  if (r != VK_SUCCESS) { WPROOF("upscale-proof-v1 %s: vkBindImageMemory failed (%d)", what, int(r)); return cleanup(); }
+  if (r != VK_SUCCESS) { WLOG("%s: vkBindImageMemory failed (%d)", what, int(r)); return false; }
   VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
   vi.image = *img; vi.viewType = VK_IMAGE_VIEW_TYPE_2D; vi.format = fmt;
   vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
   r = dev_fn<PFN_vkCreateImageView>("vkCreateImageView")(g.device, &vi, nullptr, view);
-  if (r != VK_SUCCESS) { WPROOF("upscale-proof-v1 %s: vkCreateImageView failed (%d)", what, int(r)); return cleanup(); }
+  if (r != VK_SUCCESS) { WLOG("%s: vkCreateImageView failed (%d)", what, int(r)); return false; }
   return true;
 }
 
 bool make_owned() {
-  if (!work_format()) return false;
   if (g.hist[0] && g.gen) return true;
   // History/generated are internal-sized when upscaling: Win-FG never
   // sees panel pixels. TRANSFER_SRC on history and SAMPLED on the
   // generated image are the upscale/fallback-blit reads.
   for (int i = 0; i < 2; i++)
-    if (!g.hist[i] && !make_image(work_format(),
+    if (!g.hist[i] && !make_image(g.format,
             VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
             work_extent(), &g.hist[i], &g.hist_mem[i], &g.hist_view[i],
@@ -494,9 +452,6 @@ void destroy_owned() {
       if (s.inter_fb[i] && dfb) dfb(g.device, s.inter_fb[i], nullptr);
       s.inter_fb[i] = VK_NULL_HANDLE;
       one(s.inter[i], s.inter_mem[i], s.inter_view[i]);
-      if (s.final_fb[i] && dfb) dfb(g.device, s.final_fb[i], nullptr);
-      s.final_fb[i] = VK_NULL_HANDLE;
-      one(s.final_img[i], s.final_mem[i], s.final_view[i]);
     }
     std::memset(s.sets, 0, sizeof s.sets);
     s.pending = false;
@@ -529,7 +484,6 @@ void destroy_owned() {
     g.up_sampler = VK_NULL_HANDLE;
   }
   g.up_ready = g.up_tried = false;
-  g.blit_checked = g.blit_ok = false;
 }
 
 void forget_device_state() {
@@ -552,16 +506,14 @@ void forget_device_state() {
   for (auto& s : g.up_slots) s = State::UpSlot{};
 }
 
-bool format_ok(VkFormat fmt, VkFormatFeatureFlags need, const char* what,
-               VkFormatFeatureFlags* have_out = nullptr) {
+bool format_ok(VkFormat fmt, VkFormatFeatureFlags need, const char* what) {
   auto get = real_fn<PFN_vkGetPhysicalDeviceFormatProperties>(
       "vkGetPhysicalDeviceFormatProperties", g.device_owner);
   if (!get) return false;
   VkFormatProperties p{};
   get(g.phys, fmt, &p);
   bool ok = (p.optimalTilingFeatures & need) == need;
-  if (have_out) *have_out = p.optimalTilingFeatures;
-  WPROOF("winfg-proof-v1 format gate %s (%d): optimal 0x%x need 0x%x -> %s", what, int(fmt),
+  WLOG("format gate %s (%d): optimal 0x%x need 0x%x -> %s", what, int(fmt),
        unsigned(p.optimalTilingFeatures), unsigned(need), ok ? "ok" : "MISSING");
   return ok;
 }
@@ -578,54 +530,22 @@ bool ensure_fg(VkQueue queue) {
     const VkFormatFeatureFlags kFlow = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT |
         VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
         VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-    if (!work_format()) {
-      WLOG("swapchain format %d is not 8-bit UNORM/SRGB; Win-FG off", int(g.format));
-      disable_fg("swapchain format not 8-bit UNORM/SRGB");
+    if (g.format != VK_FORMAT_R8G8B8A8_UNORM &&
+        g.format != VK_FORMAT_B8G8R8A8_UNORM) {
+      WLOG("swapchain format %d is not 8-bit UNORM; Win-FG off", int(g.format));
+      disable_fg("swapchain format not 8-bit UNORM");
       return false;
     }
-    if (g.format == VK_FORMAT_B8G8R8A8_SRGB && !upscale_on()) {
-      // RGBA generated raw-copied to BGRA would swap R/B; upscale mode
-      // renders through a BGRA final and is fine.
-      disable_fg("BGRA SRGB FG-only unsupported");
-      return false;
-    }
-    // winfg-proof-v1: R32F luma is the only float32 image. Qualcomm System
-    // drivers commonly lack SAMPLED_IMAGE_FILTER_LINEAR for R32F while
-    // Turnip exposes it; that alone killed FG. Safe fallback: keep R32F
-    // sampled+storage and bind a NEAREST sampler to luma bindings only
-    // (downsample/flowreg are texelFetch; flow SAD and the GM affine just
-    // quantize luma taps to texels). Colour and RGBA16F flow stay linear,
-    // and a driver with R32F linear (proven Turnip) is byte-identical.
-    VkFormatFeatureFlags r32_have = 0;
-    bool r32_ok = format_ok(VK_FORMAT_R32_SFLOAT, kFlow, "R32F", &r32_have);
-    bool luma_nearest = false;
-    if (!r32_ok &&
-        (r32_have & (VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT |
-                     VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) ==
-            (VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT |
-             VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) {
-      r32_ok = true; luma_nearest = true;
-      WPROOF("winfg-proof-v1 R32F linear missing (optimal 0x%x); luma-nearest fallback, colour/flow linear", unsigned(r32_have));
-    }
-    if (!r32_ok ||
+    if (!format_ok(VK_FORMAT_R32_SFLOAT, kFlow, "R32F") ||
         !format_ok(VK_FORMAT_R16G16B16A16_SFLOAT,
                    kFlow | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |
                        VK_FORMAT_FEATURE_TRANSFER_DST_BIT, "RGBA16F") ||
         !format_ok(VK_FORMAT_R8G8B8A8_UNORM,
                    VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT |
                        VK_FORMAT_FEATURE_BLIT_SRC_BIT, "RGBA8") ||
-        !format_ok(g.format,
-                   srgb_swap() ? VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |
-                                     VK_FORMAT_FEATURE_TRANSFER_DST_BIT
-                               : VK_FORMAT_FEATURE_BLIT_DST_BIT |
-                                     VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT,
-                   "swapchain") ||
-        (srgb_swap() &&
-         !format_ok(work_format(), VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-                                       VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
-                                       VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |
-                                       VK_FORMAT_FEATURE_TRANSFER_DST_BIT,
-                    "srgb work"))) {
+        !format_ok(g.format, VK_FORMAT_FEATURE_BLIT_DST_BIT |
+                                 VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT,
+                   "swapchain")) {
       disable_fg("Vulkan format features missing");
       return false;
     }
@@ -670,7 +590,6 @@ bool ensure_fg(VkQueue queue) {
     cfg.multiplier = 2;
     cfg.perfPreset = 1;   // Balanced: flow at 1/4 res (upstream default)
     fg->configure(cfg);
-    fg->setLumaNearest(luma_nearest);
     if (!fg->init(&g.ddisp, &g.idisp, g.phys, g.device, g.pool_family, queue)) {
       disable_fg("Win-FG engine init failed");
       return false;
@@ -758,7 +677,7 @@ bool ensure_cmd(VkQueue queue) {
 
 bool up_fail(const char* reason) {
   if (!g.up_fail_reason)
-    WPROOF("upscale-proof-v1 GATE FAILED (%s): LINEAR full-panel blit fallback, "
+    WLOG("upscale-v1 GATE FAILED (%s): LINEAR full-panel blit fallback, "
          "never top-left", reason);
   g.up_fail_reason = reason;
   return false;
@@ -865,16 +784,14 @@ VkPipeline make_up_pipeline(const uint32_t* frag, size_t frag_len,
     ci.pMultisampleState = &ms; ci.pColorBlendState = &cb;
     ci.pDynamicState = &ds;
     ci.layout = g.up_layout; ci.renderPass = rp;
-    WPROOF("upscale-proof-v1 creating %s pipeline", what);
     VkResult r = dev_fn<PFN_vkCreateGraphicsPipelines>(
         "vkCreateGraphicsPipelines")(g.device, VK_NULL_HANDLE, 1, &ci,
                                      nullptr, &pipe);
     if (r != VK_SUCCESS) {
-      WPROOF("upscale-proof-v1 %s pipeline failed (%d)", what, int(r));
+      WLOG("upscale-v1 %s pipeline failed (%d)", what, int(r));
       pipe = VK_NULL_HANDLE;
     }
   }
-  WPROOF("upscale-proof-v1 %s pipeline %s", what, pipe ? "ok" : "FAILED");
   auto dm = dev_fn<PFN_vkDestroyShaderModule>("vkDestroyShaderModule");
   if (vert && dm) dm(g.device, vert, nullptr);
   if (fs && dm) dm(g.device, fs, nullptr);
@@ -888,15 +805,14 @@ bool ensure_upscale() {
   VkExtent2D src = work_extent(), dst = g.extent;
   if (dst.width <= src.width || dst.height <= src.height)
     return up_fail("dst not larger than src (native or mismatched size)");
-  if (!work_format())
-    return up_fail("swapchain format not 8-bit UNORM/SRGB");
-  // SRGB swapchain is only raw-copied in/out, never rendered to.
+  if (g.format != VK_FORMAT_R8G8B8A8_UNORM &&
+      g.format != VK_FORMAT_B8G8R8A8_UNORM)
+    return up_fail("swapchain format not 8-bit UNORM");
   const VkImageUsageFlags kNeed = VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-      VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-      (srgb_swap() ? 0 : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+      VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
   if ((g.swap_usage & kNeed) != kNeed)
     return up_fail("swapchain usage lacks TRANSFER_SRC|DST|COLOR_ATTACHMENT");
-  if (!format_ok(work_format(), VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+  if (!format_ok(g.format, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
                                VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
                                VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT,
                  "upscale swapchain") ||
@@ -904,11 +820,7 @@ bool ensure_upscale() {
                  VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
                      VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
                      VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT,
-                 "upscale RGBA8") ||
-      (srgb_swap() &&
-       !format_ok(g.format, VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |
-                                VK_FORMAT_FEATURE_TRANSFER_DST_BIT,
-                  "upscale srgb swapchain")))
+                 "upscale RGBA8"))
     return up_fail("Vulkan format features missing");
   VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
   sci.magFilter = VK_FILTER_LINEAR; sci.minFilter = VK_FILTER_LINEAR;
@@ -954,9 +866,7 @@ bool ensure_upscale() {
   if (dev_fn<PFN_vkCreatePipelineLayout>("vkCreatePipelineLayout")(
           g.device, &lci, nullptr, &g.up_layout) != VK_SUCCESS)
     return up_fail("pipeline layout failed");
-  g.up_rp_dst = srgb_swap()
-      ? make_renderpass(work_format(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
-      : make_renderpass(g.format, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+  g.up_rp_dst = make_renderpass(g.format, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
   g.up_rp_inter = make_renderpass(VK_FORMAT_R8G8B8A8_UNORM,
                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
   if (!g.up_rp_dst || !g.up_rp_inter) return up_fail("renderpass failed");
@@ -976,7 +886,7 @@ bool ensure_upscale() {
       return up_fail("fsr1 pipeline failed");
   }
   g.up_ready = true;
-  WPROOF("upscale-proof-v1 ready mode=%s src=%ux%u dst=%ux%u format=%d usage=0x%x fg=%d sharpen=%s",
+  WLOG("upscale-v1 ready mode=%s src=%ux%u dst=%ux%u format=%d usage=0x%x fg=%d sharpen=%s",
        upscale_name(), src.width, src.height, dst.width, dst.height,
        int(g.format), unsigned(g.swap_usage), fg_enabled() ? 1 : 0,
        std::getenv("ROTTR_UPSCALE_SHARP") ? std::getenv("ROTTR_UPSCALE_SHARP")
@@ -985,19 +895,16 @@ bool ensure_upscale() {
 }
 
 bool ensure_up_slot(State::UpSlot& s, int n_inter, bool ring) {
-  if (!work_format()) return false;
-  if (ring && !s.fence) {
-    VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-    if (dev_fn<PFN_vkCreateFence>("vkCreateFence")(g.device, &fi, nullptr,
-                                                   &s.fence) != VK_SUCCESS)
-      return false;
-  }
   if (ring && !s.cmd) {
     VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
     ai.commandPool = g.pool; ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     ai.commandBufferCount = 1;
     if (dev_fn<PFN_vkAllocateCommandBuffers>("vkAllocateCommandBuffers")(
             g.device, &ai, &s.cmd) != VK_SUCCESS)
+      return false;
+    VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    if (dev_fn<PFN_vkCreateFence>("vkCreateFence")(g.device, &fi, nullptr,
+                                                   &s.fence) != VK_SUCCESS)
       return false;
     if (g.queries) {
       VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
@@ -1007,16 +914,13 @@ bool ensure_up_slot(State::UpSlot& s, int n_inter, bool ring) {
     }
   }
   if (ring && !s.hist &&
-      !make_image(work_format(),
+      !make_image(g.format,
                   VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                       VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                   work_extent(), &s.hist, &s.hist_mem, &s.hist_view,
                   "upscale history"))
     return false;
-  // CI62 System crash: a gate failure returns before renderpasses
-  // exist, and this block created a framebuffer with a NULL renderpass
-  // (vendor signal 11 addr=0xf0). Intermediates only when ready.
-  if (upscale_mode() == 2 && g.up_ready && g.up_rp_inter)
+  if (upscale_mode() == 2)
     for (int i = 0; i < n_inter; i++) {
       if (!s.inter[i] &&
           !make_image(VK_FORMAT_R8G8B8A8_UNORM,
@@ -1025,7 +929,6 @@ bool ensure_up_slot(State::UpSlot& s, int n_inter, bool ring) {
                       g.extent, &s.inter[i], &s.inter_mem[i],
                       &s.inter_view[i], "fsr1 intermediate"))
         return false;
-      if (!s.inter[i] || !s.inter_view[i]) return false;
       if (!s.inter_fb[i]) {
         VkFramebufferCreateInfo ci{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
         ci.renderPass = g.up_rp_inter;
@@ -1036,44 +939,7 @@ bool ensure_up_slot(State::UpSlot& s, int n_inter, bool ring) {
           return false;
       }
     }
-  if (srgb_swap())
-    for (int i = 0; i < n_inter; i++) {
-      if (!s.final_img[i] &&
-          !make_image(work_format(),
-                      VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                          VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                          VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                      g.extent, &s.final_img[i], &s.final_mem[i],
-                      &s.final_view[i], "srgb final"))
-        return false;
-      if (!s.final_img[i] || !s.final_view[i]) return false;
-      if (!s.final_fb[i] && g.up_ready && g.up_rp_dst) {
-        VkFramebufferCreateInfo ci{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-        ci.renderPass = g.up_rp_dst;
-        ci.attachmentCount = 1; ci.pAttachments = &s.final_view[i];
-        ci.width = g.extent.width; ci.height = g.extent.height; ci.layers = 1;
-        if (dev_fn<PFN_vkCreateFramebuffer>("vkCreateFramebuffer")(
-                g.device, &ci, nullptr, &s.final_fb[i]) != VK_SUCCESS)
-          return false;
-      }
-    }
   return true;
-}
-
-// One-time validation of the LINEAR blit fallback format features;
-// an unvalidated blit is never recorded.
-bool blit_fallback_ok() {
-  if (!g.blit_checked) {
-    g.blit_checked = true;
-    g.blit_ok = work_format() &&
-        format_ok(work_format(), VK_FORMAT_FEATURE_BLIT_SRC_BIT |
-                                     VK_FORMAT_FEATURE_BLIT_DST_BIT |
-                                     VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT,
-                  "blit fallback");
-    if (!g.blit_ok)
-      WPROOF("upscale-proof-v1 blit fallback unsupported; presenting DXVK frame untouched");
-  }
-  return g.blit_ok;
 }
 
 VkFramebuffer up_dst_fb(VkImage img) {
@@ -1135,17 +1001,9 @@ void record_up_pass(VkCommandBuffer cmd, VkPipeline pipe, VkRenderPass rp,
 bool record_upscale_or_blit(VkCommandBuffer cmd, VkImage src, VkImageView src_view,
                             VkImage dst, State::UpSlot& s, int set_base,
                             int inter_idx) {
-  VkFramebuffer fb = !g.up_ready ? VK_NULL_HANDLE
-                     : srgb_swap() ? s.final_fb[inter_idx]
-                                   : up_dst_fb(dst);
-  bool handles_ok = src && src_view && (!srgb_swap() || s.final_img[inter_idx]) &&
-      g.up_sampler && g.up_layout &&
-      g.up_rp_dst && s.sets[set_base] &&
-      (upscale_mode() == 1 ? g.up_pipe_sgsr != VK_NULL_HANDLE
-                           : g.up_pipe_easu && g.up_pipe_rcas && g.up_rp_inter &&
-                                 s.inter_fb[inter_idx] && s.inter_view[inter_idx] &&
-                                 s.sets[set_base + 1]);
-  if (g.up_ready && fb && handles_ok) {
+  VkFramebuffer fb = g.up_ready ? up_dst_fb(dst) : VK_NULL_HANDLE;
+  if (g.up_ready && fb &&
+      (upscale_mode() == 1 || s.inter_fb[inter_idx])) {
     VkExtent2D sw = work_extent();
     if (upscale_mode() == 1) {
       float pc[16] = {1.0f / float(sw.width), 1.0f / float(sw.height),
@@ -1165,24 +1023,6 @@ bool record_upscale_or_blit(VkCommandBuffer cmd, VkImage src, VkImageView src_vi
       record_up_pass(cmd, g.up_pipe_rcas, g.up_rp_dst, fb,
                      s.sets[set_base + 1], s.inter_view[inter_idx], pc);
     }
-    if (srgb_swap()) {
-      // Renderpass left the UNORM final in TRANSFER_SRC; raw copy out.
-      barrier(cmd, dst, VK_IMAGE_LAYOUT_UNDEFINED,
-              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
-              VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-              VK_PIPELINE_STAGE_TRANSFER_BIT);
-      VkImageCopy full{};
-      full.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-      full.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-      full.extent = {g.extent.width, g.extent.height, 1};
-      dev_fn<PFN_vkCmdCopyImage>("vkCmdCopyImage")(
-          cmd, s.final_img[inter_idx], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-          dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &full);
-      barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-              VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT,
-              VK_ACCESS_MEMORY_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-              VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
-    }
     return true;
   }
   if (g.up_ready && !g.up_fail_reason)
@@ -1191,10 +1031,7 @@ bool record_upscale_or_blit(VkCommandBuffer cmd, VkImage src, VkImageView src_vi
           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_SHADER_READ_BIT,
           VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
           VK_PIPELINE_STAGE_TRANSFER_BIT);
-  // Never blit UNORM straight into SRGB (double encode): blit to the
-  // UNORM final, then raw-copy out below.
-  VkImage blit_dst = srgb_swap() ? s.final_img[inter_idx] : dst;
-  barrier(cmd, blit_dst, VK_IMAGE_LAYOUT_UNDEFINED,
+  barrier(cmd, dst, VK_IMAGE_LAYOUT_UNDEFINED,
           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
           VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
   VkImageBlit blit{};
@@ -1205,24 +1042,7 @@ bool record_upscale_or_blit(VkCommandBuffer cmd, VkImage src, VkImageView src_vi
   blit.dstOffsets[1] = {int32_t(g.extent.width), int32_t(g.extent.height), 1};
   dev_fn<PFN_vkCmdBlitImage>("vkCmdBlitImage")(
       cmd, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-      blit_dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
-  if (srgb_swap()) {
-    barrier(cmd, blit_dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
-            VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_PIPELINE_STAGE_TRANSFER_BIT);
-    barrier(cmd, dst, VK_IMAGE_LAYOUT_UNDEFINED,
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
-            VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-            VK_PIPELINE_STAGE_TRANSFER_BIT);
-    VkImageCopy full{};
-    full.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    full.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    full.extent = {g.extent.width, g.extent.height, 1};
-    dev_fn<PFN_vkCmdCopyImage>("vkCmdCopyImage")(
-        cmd, blit_dst, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &full);
-  }
+      dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
   barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
           VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT,
           VK_ACCESS_MEMORY_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -1239,7 +1059,7 @@ void note_upscale(bool ran) {
     g.upscaled++;
     if (!g.up_active_logged) {
       g.up_active_logged = true;
-      WPROOF("upscale-proof-v1 ACTIVE mode=%s first frame %ux%u -> %ux%u fg=%d",
+      WLOG("upscale-v1 ACTIVE mode=%s first frame %ux%u -> %ux%u fg=%d",
            upscale_name(), work_extent().width, work_extent().height,
            g.extent.width, g.extent.height, fg_enabled() ? 1 : 0);
     }
@@ -1497,13 +1317,10 @@ VkResult VKAPI_CALL wrap_CreateSwapchainKHR(VkDevice dev,
   g.swapchains[*out] = State::SwapInfo{dev, ci->imageFormat, ci->imageExtent, {}, augment, g.swap_usage};
   g.images.clear();
   g.hist_valid = false;
-  WPROOF("winfg-proof-v1 swapchain %ux%u format %d images>=%u (dxvk %u, max %u) fifo %d augmented %d",
+  WLOG("swapchain %ux%u format %d images>=%u (dxvk %u, max %u) fifo %d augmented %d",
        g.extent.width, g.extent.height, int(g.format),
        augment ? copy.minImageCount : ci->minImageCount, ci->minImageCount,
        have_caps ? caps.maxImageCount : 0, int(fifo_ok), int(augment));
-  if (any_augment && srgb_swap())
-    WPROOF("srgb-copy-v1 swap=%d work=%d path=raw-copy-in/out", int(g.format),
-           int(work_format()));
   if (upscale_on()) {
     VkExtent2D expect{0, 0};
     parse_size(std::getenv("W64_RENDER_SIZE"), &expect);
@@ -1567,7 +1384,7 @@ VkResult present_upscale_only(VkQueue queue, const VkPresentInfoKHR* pi) {
     VkResult wr = dev_fn<PFN_vkWaitForFences>("vkWaitForFences")(
         g.device, 1, &s.fence, VK_TRUE, 1000000000ull);
     if (wr != VK_SUCCESS) {
-      WPROOF("upscale-proof-v1 slot fence wait %d; presenting DXVK frame", int(wr));
+      WLOG("upscale-v1 slot fence wait %d; presenting DXVK frame", int(wr));
       g.up_fallback++;
       return present_real(queue, pi, false);
     }
@@ -1584,10 +1401,6 @@ VkResult present_upscale_only(VkQueue queue, const VkPresentInfoKHR* pi) {
       }
       s.queries_written = false;
     }
-  }
-  if (!g.up_ready && !blit_fallback_ok()) {
-    g.up_fallback++;
-    return present_real(queue, pi, false);
   }
   if (!ensure_up_slot(s, 1, true)) {
     up_fail("ring slot images failed");
@@ -1634,10 +1447,6 @@ VkResult present_upscale_only(VkQueue queue, const VkPresentInfoKHR* pi) {
   std::vector<VkPipelineStageFlags> wait_stages(
       pi->waitSemaphoreCount, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
   VkSemaphore sig = next_sem();
-  if (!sig) {
-    up_fail("semaphore creation failed"); g.up_ready = false; g.up_fallback++;
-    return present_real(queue, pi, false);
-  }
   VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
   si.waitSemaphoreCount = pi->waitSemaphoreCount;
   si.pWaitSemaphores = pi->pWaitSemaphores;
@@ -1648,8 +1457,7 @@ VkResult present_upscale_only(VkQueue queue, const VkPresentInfoKHR* pi) {
   si.pSignalSemaphores = &sig;
   VkResult sr = dev_fn<PFN_vkQueueSubmit>("vkQueueSubmit")(queue, 1, &si, s.fence);
   if (sr != VK_SUCCESS) {
-    WPROOF("upscale-proof-v1 submit failed (%d); upscale off, presenting without waits", int(sr));
-    g.up_ready = false;
+    WLOG("upscale-v1 submit failed (%d); presenting without waits", int(sr));
     g.up_fallback++;
     VkPresentInfoKHR rp = *pi;
     rp.waitSemaphoreCount = 0; rp.pWaitSemaphores = nullptr;
@@ -1662,7 +1470,7 @@ VkResult present_upscale_only(VkQueue queue, const VkPresentInfoKHR* pi) {
   rp.pWaitSemaphores = &sig;
   VkResult r = present_real(queue, &rp, false);
   if (g.presents % 600 == 0)
-    WPROOF("upscale-proof-v1 summary presents %llu upscaled %llu fallback %llu gpu %.2fms mode=%s src=%ux%u dst=%ux%u fg=0",
+    WLOG("upscale-v1 summary presents %llu upscaled %llu fallback %llu gpu %.2fms mode=%s src=%ux%u dst=%ux%u fg=0",
          (unsigned long long)g.presents, (unsigned long long)g.upscaled,
          (unsigned long long)g.up_fallback, g.up_gpu_ms_ema, upscale_name(),
          work_extent().width, work_extent().height, g.extent.width,
@@ -1730,7 +1538,7 @@ VkResult VKAPI_CALL wrap_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* 
     if (!parse_size(std::getenv("ROTTR_UPSCALE_SRC"), &src)) {
       if (!g.up_src_logged) {
         g.up_src_logged = true;
-        WPROOF("upscale-proof-v1 ROTTR_UPSCALE_SRC missing; DXVK 1:1 patch inactive, presenting DXVK frame");
+        WLOG("upscale-v1 ROTTR_UPSCALE_SRC missing; DXVK 1:1 patch inactive, presenting DXVK frame");
       }
       g.up_fallback++;
       return present_real(queue, pi, false);
@@ -1755,7 +1563,7 @@ VkResult VKAPI_CALL wrap_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* 
     g.fallback++;
     if (!(g.gate_logged_mask & uint32_t(gate_bit))) {
       g.gate_logged_mask |= uint32_t(gate_bit);
-      WPROOF("winfg-proof-v1 present gate: %s (presents %llu generated %llu) - hook NOT running",
+      WLOG("present gate: %s (presents %llu generated %llu) - hook NOT running",
            gate, (unsigned long long)g.presents,
            (unsigned long long)g.generated);
     }
@@ -1767,11 +1575,11 @@ VkResult VKAPI_CALL wrap_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* 
   if (fg_enabled() && g.disabled) fg_gate = g.disabled_reason ? g.disabled_reason : "disabled";
   else if (fg_enabled() && !g.augmented) fg_gate = "swapchain not augmented";
   else if (want_fg && !make_owned()) { want_fg = false; fg_gate = "owned images failed"; }
-  else if (want_fg && !ensure_fg(queue)) { want_fg = false; fg_gate = g.disabled_reason ? g.disabled_reason : "engine not ready"; }
+  else if (want_fg && !ensure_fg(queue)) { want_fg = false; fg_gate = "engine not ready"; }
   if (!want_fg) {
     if (fg_gate && !(g.gate_logged_mask & 1u)) {
       g.gate_logged_mask |= 1u;
-      WPROOF("winfg-proof-v1 present gate: %s (presents %llu generated %llu) - FG NOT running%s",
+      WLOG("present gate: %s (presents %llu generated %llu) - FG NOT running%s",
            fg_gate, (unsigned long long)g.presents,
            (unsigned long long)g.generated,
            upscale_on() ? ", upscale continues" : "");
@@ -1779,17 +1587,15 @@ VkResult VKAPI_CALL wrap_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* 
     if (upscale_on()) return present_upscale_only(queue, pi);
     g.fallback++;
     if (g.presents % 600 == 0)
-      WPROOF("winfg-proof-v1 summary presents %llu generated %llu skipped %llu fallback %llu gate %s",
+      WLOG("summary presents %llu generated %llu skipped %llu fallback %llu gate %s",
            (unsigned long long)g.presents, (unsigned long long)g.generated,
            (unsigned long long)g.skipped, (unsigned long long)g.fallback,
            fg_gate ? fg_gate : "off");
     return present_real(queue, pi);
   }
-  if (upscale_on() &&
-      ((!g.up_ready && !blit_fallback_ok()) ||
-       !ensure_up_slot(g.up_slots[0], 2, false))) {
-    if (g.up_ready) { up_fail("FSR1 intermediates failed"); g.up_ready = false; }
-    return present_upscale_only(queue, pi);
+  if (upscale_on() && g.up_ready && !ensure_up_slot(g.up_slots[0], 2, false)) {
+    up_fail("FSR1 intermediates failed");
+    g.up_ready = false;
   }
 
   // Single flight: previous FG submission complete before the global
@@ -1906,13 +1712,7 @@ VkResult VKAPI_CALL wrap_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* 
       barrier(cmd, g.images[extra_idx], VK_IMAGE_LAYOUT_UNDEFINED,
               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
               VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-      if (gen_ok && srgb_swap()) {
-        // Format 43 only (50 FG-only disabled): raw copy, no encode.
-        dev_fn<PFN_vkCmdCopyImage>("vkCmdCopyImage")(
-            cmd, g.gen, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            g.images[extra_idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
-            &region);
-      } else if (gen_ok) {
+      if (gen_ok) {
         VkImageBlit blit{};
         blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -1981,7 +1781,7 @@ VkResult VKAPI_CALL wrap_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* 
       g.generated++;
       if (g_state.load() != 2) {
         g_state.store(2);
-        WPROOF("winfg-proof-v1 ACTIVE first generated frame presented %ux%u",
+        WLOG("winfg-v1 ACTIVE first generated frame presented %ux%u",
              work_extent().width, work_extent().height);
       }
       // Cadence pacing: hold the real present about half a work interval
@@ -2008,7 +1808,7 @@ VkResult VKAPI_CALL wrap_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* 
   rp.pWaitSemaphores = &sig_real;
   VkResult r = present_real(queue, &rp);
   if (g.presents % 600 == 0)
-    WPROOF("winfg-proof-v1 summary presents %llu generated %llu skipped %llu fallback %llu "
+    WLOG("winfg-v1 summary presents %llu generated %llu skipped %llu fallback %llu "
          "input %llu output %llu work %.1fms sleep %.1fms gpu %.2fms upscale-v1 upscaled %llu up-fallback %llu mode=%s",
          (unsigned long long)g.presents, (unsigned long long)g.generated,
          (unsigned long long)g.skipped, (unsigned long long)g.fallback,

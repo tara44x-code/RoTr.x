@@ -20,10 +20,6 @@ jobs:
           fetch-depth: 0
       - name: Audit clean tree (zero game files)
         run: python3 tools/audit_clean_tree.py
-      - name: RoTr.x trainer scanner tests (trainer-v1)
-        run: |
-          cc -O2 -std=gnu11 -Wall -Wextra -Werror -Iandroid/native tests/test_rotrx_trainer.c android/native/rotrx_trainer.c -lm -lpthread -o /tmp/test_rotrx_trainer
-          /tmp/test_rotrx_trainer
       - name: Movie bar detector tests (skip-v2)
         run: |
           rm -rf /tmp/mbt
@@ -137,13 +133,16 @@ jobs:
       # Stable signing (SOTTR pattern): persistent keystore from repo
       # secrets so every APK installs in-place over the previous build
       # without wiping imported game data. Fail loudly, never ephemeral.
-      # RoTr.x: stable key committed in the repo (android/rotrx-release.p12),
-      # so every build installs over the previous one without wiping game data.
+      # RoTr.x: stable key committed in the repo (android/rotrx-release.p12).
       - name: Restore stable signing keystore
         run: |
           mkdir -p work
           cp android/rotrx-release.p12 work/release.keystore
           test -s work/release.keystore
+      - name: RoTr.x trainer scanner tests (trainer-v1)
+        run: |
+          cc -O2 -std=gnu11 -Wall -Wextra -Werror -Iandroid/native tests/test_rotrx_trainer.c android/native/rotrx_trainer.c -lm -lpthread -o /tmp/test_rotrx_trainer
+          /tmp/test_rotrx_trainer
       - name: Build AOT-only APK
         env:
           ROTTR_KEYSTORE_PASSWORD: rotrx2026
@@ -211,12 +210,12 @@ jobs:
           grep -m1 -F 'dxvk-modern-v2 com range %s code' /tmp/libmain.strings
           grep -m1 -F 'dxvk-modern-v2 FAILED com range registration' /tmp/libmain.strings
           grep -m1 -F 'dxvk-modern-v2 DXVK 3.2.1 libs-wired=%d/2' /tmp/libmain.strings
-          grep -m1 -F '[gfx-proof] create-device adapter=%p' /tmp/libmain.strings
+          grep -m1 -F 'dxvk-modern-v3 create-device adapter=%p' /tmp/libmain.strings
           cc -std=c11 -Wall -Wextra -Werror tests/test_native_ranges.c -o /tmp/test_native_ranges && /tmp/test_native_ranges
           grep -m1 -F 'cutscene=missing' /tmp/libmain.strings
           grep -m1 -F 'gpu-profiler=dropped' /tmp/libmain.strings
           grep -m1 -F 'cache=dxvk321' /tmp/dex.strings
-          ! grep -q -F 'gfx-perf-v2 live tbdr=' /tmp/libmain.strings
+          ! grep -q -F 'gfx-perf-v2 tbdr-opt' /tmp/libmain.strings
           ! grep -q -F 'cutscene-stretch-v2' /tmp/libmain.strings
           for l in libdxvk_dxgi.so libdxvk_d3d11.so libdxvk_d3d10core.so; do
             grep -q -F "lib/arm64-v8a/$l" /tmp/apk-list.txt || { echo "::error::missing from APK: $l"; exit 1; }
@@ -240,50 +239,6 @@ jobs:
           grep -m1 -F 'loggers-off-v2' /tmp/libmain.strings
           grep -m1 -F 'loggers-off-v2' /tmp/libmain19.strings
           grep -m1 -F 'DXVK_LOG_LEVEL' /tmp/dex.strings
-          grep -m1 -F 'adreno660-v1=bundled-turnip-extract+sparse-proof' /tmp/libmain.strings
-          grep -m1 -F 'adreno660-v1=bundled-turnip-extract+sparse-proof' /tmp/libmain19.strings
-          grep -m1 -F 'stall-watch-v1 armed sparse=%d' /tmp/libmain.strings
-          grep -m1 -F 'stall-watch-v1 armed sparse=%d' /tmp/libmain19.strings
-          grep -m1 -F '[freeze] %s: presents=%lu unchanged' /tmp/libmain19.strings
-          # inflight-v1 (issue #1): fast COM + contended critical sections
-          # are named in the freeze dump in BOTH game libraries.
-          for s in /tmp/libmain.strings /tmp/libmain19.strings; do
-            grep -m1 -F 'inflight-v1=com-fn+seq+cs-contended' "$s"
-            grep -m1 -F 'COM %s[%d] kind=%d fn=%#llx vt=%#llx' "$s"
-            grep -m1 -F 'CS-wait cs=%#llx owner=%#llx state=%u rec=%u' "$s"
-            grep -m1 -F '[freeze] tid %#llx rip %#llx in %s seq=%llu%s |%s' "$s"
-          done
-          # a6xx-conservative-v1 is libmain19 ONLY (modern backend and
-          # 7xx/8xx settings untouched), so it must be absent from libmain.
-          grep -m1 -F '[gfx-proof] a6xx-conservative-v4 robust=on tbdr=0 rp-opt=0 implicit-flush=0 full-no-iflush=1 eds=0 async=0 gpu=%s' /tmp/libmain19.strings
-          grep -m1 -F 'dxvk-stage-v1 omset=%llu/%llu omsetuav=%llu/%llu cs-submit=%llu hp-flush=%llu' /tmp/libmain19.strings
-          grep -m1 -F 'dxvk-stage-v2 upd=%llu/%llu upd1=%llu/%llu' /tmp/libmain19.strings
-          grep -m1 -F '[freeze] host tid %s %s state=%c wchan=%s' /tmp/libmain19.strings
-          grep -m1 -F 'gfx-perf-v2 live tbdr=' /tmp/libmain19.strings
-          ! grep -q -F 'a6xx-conservative-v4' /tmp/libmain.strings
-          # issues #6/#7/#8: DLC answer, swipe-look, save export in dex+both libs
-          grep -m1 -F 'dlc-installed-v1 %s appid=%u -> %d' /tmp/libmain.strings
-          grep -m1 -F 'dlc-installed-v1 %s appid=%u -> %d' /tmp/libmain19.strings
-          grep -m1 -F 'swipe-look-v2 active' /tmp/dex.strings
-          grep -m1 -F 'storage-v2 copies=' /tmp/dex.strings
-          grep -m1 -F 'hide_camera_stick' /tmp/dex.strings
-          grep -m1 -F '[gfx-proof] device-reset-v1 present=#%lu' /tmp/libmain.strings
-          grep -m1 -F '[gfx-proof] device-reset-v1 present=#%lu' /tmp/libmain19.strings
-          grep -m1 -F 'rottr-saves-' /tmp/dex.strings
-          # winfg-proof-v1 (S24 Ultra System): sparse gate/ACTIVE proof +
-          # R32F luma-nearest fallback in BOTH game libraries.
-          for s in /tmp/libmain.strings /tmp/libmain19.strings; do
-            grep -m1 -F '[winfg-proof] winfg-proof-v1 format gate %s (%d): optimal 0x%x need 0x%x -> %s' "$s"
-            grep -m1 -F 'winfg-proof-v1 R32F linear missing (optimal 0x%x); luma-nearest fallback, colour/flow linear' "$s"
-            grep -m1 -F 'winfg-proof-v1 ACTIVE first generated frame presented %ux%u' "$s"
-            grep -m1 -F 'upscale-proof-v1 creating %s pipeline' "$s"
-            grep -m1 -F 'upscale-proof-v1 GATE FAILED (%s): LINEAR full-panel blit fallback, never top-left' "$s"
-            grep -m1 -F 'srgb-copy-v1 swap=%d work=%d path=raw-copy-in/out' "$s"
-            grep -m1 -F 'upscale-proof-v1 blit fallback unsupported; presenting DXVK frame untouched' "$s"
-            grep -m1 -F 'movie-proof-v1 BinkOpen #%d (%s, flags=%#x) -> NULL' "$s"
-            grep -m1 -F 'movie-proof-v1 Present error #%lu (sync %u flags %#x) -> %#x' "$s"
-          done
-          grep -m1 -F 'ROTTR_BUNDLED_VK_DIR' /tmp/dex.strings
           grep -m1 -F '[gfx] gfx-real-v1 preset=' /tmp/libmain.strings
           grep -m1 -F '[gfx] gfx-real-v1 preset=' /tmp/libmain19.strings
           ! grep -q -F 'wrote rottr_config.ini' /tmp/libmain.strings
@@ -307,10 +262,10 @@ jobs:
           # winfg-v1: Win-FG x2 in the dex and BOTH game libraries.
           grep -m1 -F 'winfg-v1 Win-FG x2=' /tmp/dex.strings
           grep -m1 -F 'winfg-v1=' /tmp/dex.strings
-          grep -m1 -F 'winfg-proof-v1 Win-FG x2 %s (ROTTR_WINFG=%s) model=3 alpha=0.50 single-flight=1' /tmp/libmain.strings
-          grep -m1 -F 'winfg-proof-v1 Win-FG x2 %s (ROTTR_WINFG=%s) model=3 alpha=0.50 single-flight=1' /tmp/libmain19.strings
-          grep -m1 -F 'winfg-proof-v1 ACTIVE first generated frame presented' /tmp/libmain.strings
-          grep -m1 -F 'winfg-proof-v1 ACTIVE first generated frame presented' /tmp/libmain19.strings
+          grep -m1 -F 'winfg-v1 Win-FG x2 %s (ROTTR_WINFG=%s) model=3 alpha=0.50 single-flight=1' /tmp/libmain.strings
+          grep -m1 -F 'winfg-v1 Win-FG x2 %s (ROTTR_WINFG=%s) model=3 alpha=0.50 single-flight=1' /tmp/libmain19.strings
+          grep -m1 -F 'winfg-v1 ACTIVE first generated frame presented' /tmp/libmain.strings
+          grep -m1 -F 'winfg-v1 ACTIVE first generated frame presented' /tmp/libmain19.strings
           ! grep -q -F "ZeroFG x" /tmp/libmain19.strings
           ! grep -q -F "ROTTR_ZEROFG" /tmp/libmain19.strings
           grep -m1 -F "core=core-only-v1 load=load-v1 hang=hang-v2" /tmp/dex.strings
@@ -327,10 +282,10 @@ jobs:
           ! grep -q -F 'nativeHudBadge' /tmp/dex.strings
           for s in /tmp/libmain.strings /tmp/libmain19.strings; do
             grep -m1 -F 'gfx-clarity-v1 clarity_applied=' "$s"
-            grep -m1 -F 'upscale-proof-v1 mode=%s (ROTTR_UPSCALE=%s) sharpen=%s surface=%s spatial-only=1' "$s"
-            grep -m1 -F 'upscale-proof-v1 ACTIVE mode=' "$s"
-            grep -m1 -F 'upscale-proof-v1 GATE FAILED' "$s"
-            grep -m1 -F 'upscale-proof-v1 summary presents' "$s"
+            grep -m1 -F 'upscale-v1 mode=%s (ROTTR_UPSCALE=%s) sharpen=%s surface=%s spatial-only=1' "$s"
+            grep -m1 -F 'upscale-v1 ACTIVE mode=' "$s"
+            grep -m1 -F 'upscale-v1 GATE FAILED' "$s"
+            grep -m1 -F 'upscale-v1 summary presents' "$s"
             grep -m1 -F 're2-wiring-v1 language=' "$s"
             grep -m1 -F 're2-wiring-v1 external mouse' "$s"
             grep -m1 -F 're2-wiring-v1 physical-pad rumble' "$s"
@@ -338,7 +293,7 @@ jobs:
             grep -m1 -F '_get_wide_winmain_command_line' "$s"
             grep -m1 -F 're2-wiring-v1 nvidia-lib asked=' "$s"
             grep -m1 -F 're2-wiring-v1 SteamUserStats interface=' "$s"
-            grep -m1 -F "content from player's own copy only" "$s"
+            grep -m1 -F 'diagnostic only, no fake DLC' "$s"
             ! grep -q -F 'HatinTimeGame' "$s"
             ! grep -q -F 'texture_scale_big' "$s"
             ! grep -q -F 'ROTTR_AOT_ONLY' "$s"
@@ -352,23 +307,21 @@ jobs:
           grep -E "ic_launcher" /tmp/apk-list.txt | head
           # AGP shortens res/ paths in the APK, so the drawable name lives
           # in resources.arsc (UTF-8 or UTF-16 string pool), not the listing.
-          # RoTr.x launcher: animated logo, Arabic gothic UI, own updater, licences
+          # RoTr.x launcher, game screen and trainer markers
           grep -q -F 'assets/title/rotrx_title.webp' /tmp/apk-list.txt
           grep -q -F 'assets/licenses/LICENSE.txt' /tmp/apk-list.txt
-          grep -q -F 'assets/licenses/THIRD_PARTY_NOTICES.txt' /tmp/apk-list.txt
           grep -m1 -F 'rotrx arabic-ui-v1 gothic-ui-v1' /tmp/dex.strings
           grep -m1 -F 'rotrx title-anim-v1' /tmp/dex.strings
+          grep -m1 -F 'releases/download/latest/' /tmp/dex.strings
           grep -m1 -F 'rotrx splash-v1 shown' /tmp/dex.strings
           grep -m1 -F 'rotrx gyro-v1 on sens=' /tmp/dex.strings
           grep -m1 -F 'rotrx autotune-v1' /tmp/dex.strings
           grep -m1 -F 'rotrx trainer-v1 ready' /tmp/dex.strings
           grep -m1 -F 'rotrx ambient-v1 armed' /tmp/dex.strings
           grep -m1 -F 'RoTr.x trainer-v1 report' /tmp/libmain.strings
-          unzip -p "$APK" lib/arm64-v8a/libmain19.so | strings | grep -m1 -F 'RoTr.x trainer-v1 report'
-          grep -m1 -F 'releases/download/latest/' /tmp/dex.strings
           ! grep -q -i 'rinto02' /tmp/dex.strings
           APK="$APK" python3 -c "import os,sys,zipfile; d=zipfile.ZipFile(os.environ['APK']).read('resources.arsc'); sys.exit(1 if (b'Rinto02' in d or 'Rinto02'.encode('utf-16-le') in d) else 0)"
-          echo "no upstream developer name in resources"
+          echo "rotrx markers ok"
           grep -Eiq '\.(exe|tiger|dat)$' /tmp/apk-list.txt && echo "WARNING forbidden entries above" || echo "no exe/tiger/dat entries"
           ICE_COUNT="$(grep -c 'assets/ice/.*\.png' /tmp/apk-list.txt)"
           echo "ice sprites in APK: $ICE_COUNT"

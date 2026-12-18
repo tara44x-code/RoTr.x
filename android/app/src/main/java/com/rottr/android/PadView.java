@@ -75,10 +75,8 @@ import android.view.View;
  * state. The launcher editor is always visible.
  * Multitouch: one pointer owns one control, one pointer per stick,
  * pointer up clears exactly its control, cancel / pause / focus
- * loss clears everything. swipe-look-v2 (issue #7): dragging on empty
- * gameplay area drives the camera by finger velocity (quick flicks
- * count, stopping the finger stops the turn; camera stick wins);
- * NAV keeps tap-to-click only.
+ * loss clears everything. No free-drag mouse look in gameplay (the
+ * camera stick owns the camera); NAV keeps tap-to-click only.
  *
  * touch-editor-v1: the launcher editor has GAME / AIM / WEAPON /
  * NAV tabs and drags every control those states can show (both
@@ -100,7 +98,6 @@ public class PadView extends View {
     static final String PREF_PAD_CUSTOM = "pad_custom";
     static final String PREF_PAD_OPACITY = "pad_opacity"; // 20..100 %
     static final String PREF_NATIVE_SCALE = "native_touch_v1_scale"; // 80..120 %
-    static final String PREF_HIDE_CAMERA = "hide_camera_stick";
     // RoTr.x gyro-v1: gyroscope camera/aim, added to the right stick.
     static final String PREF_GYRO = "rotrx_gyro_on";          // default off
     static final String PREF_GYRO_SENS = "rotrx_gyro_sens";   // percent 20..300, default 100
@@ -130,7 +127,7 @@ public class PadView extends View {
     private static final int STATE_NAV = 0, STATE_GAME = 1;
     // Owner codes: >=0 = control index, these are the rest.
     private static final int OWN_EMPTY = -2, OWN_MOVE = -1, OWN_CAMERA = -4,
-            OWN_CHIP = -5, OWN_PLAY = -6, OWN_SWIPE = -7, OWN_WEAPON0 = -10; // -10..-13 weapon cells
+            OWN_CHIP = -5, OWN_PLAY = -6, OWN_WEAPON0 = -10; // -10..-13 weapon cells
 
     private static final class Ctrl {
         final String id, label, icon;
@@ -178,7 +175,7 @@ public class PadView extends View {
             stroke = new Paint(Paint.ANTI_ALIAS_FLAG),
             text = new Paint(Paint.ANTI_ALIAS_FLAG),
             line = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private boolean editMode, firstTouchLogged, hiddenForGamepad, hideCameraStick;
+    private boolean editMode, firstTouchLogged, hiddenForGamepad;
     private boolean movieDetected; // skip-v2, main thread only
     private int editTab = EDIT_GAME;
     // Moved centres only, normalized {x, y}; empty = all defaults.
@@ -206,27 +203,6 @@ public class PadView extends View {
         if (weaponOpen) { weaponOpen = false; log("weapon bar auto-hide"); invalidate(); }
     };
     private final Runnable pulseClear = () -> { pulseBits = 0; recompute(); };
-    private float swipeVx, swipeVy, swipeLastX, swipeLastY;
-    private long swipeLastMoveMs;
-    private final Runnable swipeDecay = new Runnable() {
-        @Override public void run() {
-            if (owned(OWN_CAMERA)) return;
-            if (System.currentTimeMillis() - swipeLastMoveMs >= 50) {
-                rx *= 0.65f; ry *= 0.65f;
-                if (Math.abs(rx) < 0.02f) rx = 0;
-                if (Math.abs(ry) < 0.02f) ry = 0;
-                recompute();
-            }
-            if (rx != 0 || ry != 0) handler.postDelayed(this, 16);
-        }
-    };
-    private final Runnable swipeLiftClear = () -> {
-        if (!owned(OWN_SWIPE) && !owned(OWN_CAMERA)) { rx = ry = 0; recompute(); }
-    };
-    boolean cameraStickVisible() {
-        return editMode ? (!hideCameraStick || editTab == EDIT_NAV)
-                        : (!hideCameraStick || state == STATE_NAV);
-    }
 
     private static void log(String s) { if (!Launcher.LOG) return; Log.i("ROTTRRecomp", "[touch] " + MARKER + " " + s); }
 
@@ -387,6 +363,13 @@ public class PadView extends View {
     }
 
     private void startGyro() {
+        try {
+            android.content.SharedPreferences gp = getContext().getSharedPreferences(Launcher.PREFS, Context.MODE_PRIVATE);
+            gyroOn = gp.getBoolean(PREF_GYRO, false);
+            gyroSens = Math.max(0.2f, Math.min(3f, gp.getInt(PREF_GYRO_SENS, 100) / 100f));
+            gyroInvX = gp.getBoolean(PREF_GYRO_INV_X, false);
+            gyroInvY = gp.getBoolean(PREF_GYRO_INV_Y, false);
+        } catch (Throwable ignored) { }
         if (!gyroOn || gyroSm != null) return;
         try {
             android.hardware.SensorManager sm = (android.hardware.SensorManager)
@@ -409,7 +392,7 @@ public class PadView extends View {
     private void onGyro(float[] v) {
         float nx = 0, ny = 0;
         boolean active = state == STATE_GAME && !editMode && !hiddenForGamepad
-                && !owned(OWN_CAMERA) && !owned(OWN_SWIPE);
+                && !owned(OWN_CAMERA);
         if (active) {
             int rot = android.view.Surface.ROTATION_90;
             try { if (getDisplay() != null) rot = getDisplay().getRotation(); } catch (Throwable ignored) { }
@@ -437,7 +420,6 @@ public class PadView extends View {
         stopGyro();
         handler.removeCallbacks(weaponTimeout);
         handler.removeCallbacks(pulseClear);
-        handler.removeCallbacks(swipeDecay); handler.removeCallbacks(swipeLiftClear);
         super.onDetachedFromWindow();
     }
 
@@ -513,10 +495,8 @@ public class PadView extends View {
         } catch (Exception e) {
             Log.w("ROTTRRecomp", "[touch] touch-editor-v1 diagnostic failed (" + e + ")");
         }
-        boolean hideCam = false;
-        try { hideCam = p.getBoolean(PREF_HIDE_CAMERA, false); } catch (Exception ignored) { }
         return "touch-editor-v1 custom=" + (count > 0 ? 1 : 0) + " count=" + count
-                + " tabs=game,aim,weapon,nav swipe-look-v2 hide_camera=" + (hideCam ? 1 : 0);
+                + " tabs=game,aim,weapon,nav";
     }
 
     static void clearSavedPositions(SharedPreferences.Editor e) {
@@ -537,11 +517,6 @@ public class PadView extends View {
         try {
             opacity = Math.max(0.2f, Math.min(1f, p.getInt(PREF_PAD_OPACITY, 100) / 100f));
             scale = Math.max(0.80f, Math.min(1.20f, p.getInt(PREF_NATIVE_SCALE, 100) / 100f));
-            hideCameraStick = p.getBoolean(PREF_HIDE_CAMERA, false);
-            gyroOn = p.getBoolean(PREF_GYRO, false);
-            gyroSens = Math.max(0.2f, Math.min(3f, p.getInt(PREF_GYRO_SENS, 100) / 100f));
-            gyroInvX = p.getBoolean(PREF_GYRO_INV_X, false);
-            gyroInvY = p.getBoolean(PREF_GYRO_INV_Y, false);
         } catch (Exception e) {
             Log.w("ROTTRRecomp", "[touch] touch-editor-v1 CORRUPT scale/opacity (" + e + "), fallback=defaults");
             opacity = 1f; scale = 1f;
@@ -730,8 +705,7 @@ public class PadView extends View {
         return c == null ? null : new RectF(c.cx - c.r, c.cy - c.r, c.cx + c.r, c.cy + c.r);
     }
     private boolean editorIdVisible(String id) {
-        if ("move".equals(id)) return true;
-        if ("camera".equals(id)) return cameraStickVisible();
+        if ("move".equals(id) || "camera".equals(id)) return true;
         if ("chip".equals(id)) return editTab == EDIT_GAME;
         if ("play".equals(id)) return editTab == EDIT_NAV;
         if (id.startsWith("weapon")) return editTab == EDIT_WEAPON;
@@ -1035,7 +1009,7 @@ public class PadView extends View {
         if (hiddenForGamepad && !editMode) return;
         if (editMode) cv.drawColor(Color.argb(190, 8, 18, 28));
         drawStick(cv, moveCx, moveCy, moveR, lx, ly, "MOVE");
-        if (cameraStickVisible()) drawStick(cv, camCx, camCy, camR, rx, ry, "CAMERA");
+        drawStick(cv, camCx, camCy, camR, rx, ry, "CAMERA");
         for (int i = 0; i < ctrls.length; i++) {
             if (!visible(i)) continue;
             Ctrl c = ctrls[i];
@@ -1152,10 +1126,8 @@ public class PadView extends View {
         if (best != OWN_EMPTY) return best;
         float dx = x - moveCx, dy = y - moveCy;
         if (dx * dx + dy * dy < moveR * moveR * 1.21f) return OWN_MOVE;
-        if (cameraStickVisible()) {
-            dx = x - camCx; dy = y - camCy;
-            if (dx * dx + dy * dy < camR * camR * 1.21f) return OWN_CAMERA;
-        }
+        dx = x - camCx; dy = y - camCy;
+        if (dx * dx + dy * dy < camR * camR * 1.21f) return OWN_CAMERA;
         return OWN_EMPTY;
     }
 
@@ -1182,7 +1154,6 @@ public class PadView extends View {
         weaponOpen = false;
         handler.removeCallbacks(weaponTimeout);
         handler.removeCallbacks(pulseClear);
-        handler.removeCallbacks(swipeDecay); handler.removeCallbacks(swipeLiftClear);
         if (was) log("clear all (" + why + ")");
         recompute();
     }
@@ -1208,10 +1179,8 @@ public class PadView extends View {
                 if (weaponCells[i].contains(x, y)) return "weapon" + i;
         float dx = x - moveCx, dy = y - moveCy;
         if (dx * dx + dy * dy < moveR * moveR * 1.21f) return "move";
-        if (cameraStickVisible()) {
-            dx = x - camCx; dy = y - camCy;
-            if (dx * dx + dy * dy < camR * camR * 1.21f) return "camera";
-        }
+        dx = x - camCx; dy = y - camCy;
+        if (dx * dx + dy * dy < camR * camR * 1.21f) return "camera";
         return null;
     }
 
@@ -1274,14 +1243,7 @@ public class PadView extends View {
             float x = e.getX(idx), y = e.getY(idx);
             int h = hit(x, y);
             if (h != OWN_EMPTY && owned(h)) h = OWN_EMPTY; // one pointer per control/stick
-            if (h == OWN_EMPTY) {
-                emptyStart.put(id, new float[]{x, y, e.getEventTime()});
-                if (state == STATE_GAME && !owned(OWN_CAMERA) && !owned(OWN_SWIPE)) {
-                    h = OWN_SWIPE; swipeLastX = x; swipeLastY = y;
-                    swipeVx = swipeVy = 0; swipeLastMoveMs = e.getEventTime();
-                    handler.removeCallbacks(swipeLiftClear);
-                }
-            }
+            if (h == OWN_EMPTY) emptyStart.put(id, new float[]{x, y, e.getEventTime()});
             owner.put(id, h);
             if (h == OWN_CHIP) {
                 weaponOpen = true;
@@ -1296,7 +1258,6 @@ public class PadView extends View {
                 // runnable (or any clear) always releases it.
                 pulseBits = WEAPON_BITS[wi];
                 handler.removeCallbacks(pulseClear);
-        handler.removeCallbacks(swipeDecay); handler.removeCallbacks(swipeLiftClear);
                 handler.postDelayed(pulseClear, 180);
                 log("weapon=" + WEAPONS[wi]);
             } else if (h == C_AIM) {
@@ -1310,7 +1271,7 @@ public class PadView extends View {
             return true;
         }
         case MotionEvent.ACTION_MOVE:
-            if (moveSticks(e) | swipeLook(e)) recompute();
+            if (moveSticks(e)) recompute();
             return true;
         case MotionEvent.ACTION_CANCEL:
             clearInput("touch cancel");
@@ -1322,12 +1283,6 @@ public class PadView extends View {
             if (h == null) { recompute(); return true; }
             if (h == OWN_MOVE) lx = ly = 0;
             else if (h == OWN_CAMERA) rx = ry = 0;
-            else if (h == OWN_SWIPE && !owned(OWN_CAMERA)) {
-                handler.removeCallbacks(swipeDecay);
-                handler.postDelayed(swipeDecay, 50);
-                handler.removeCallbacks(swipeLiftClear);
-                handler.postDelayed(swipeLiftClear, 120);
-            }
             else if (h == C_AIM) { pruneHidden(); log("aim released, combat hidden"); }
             else if (h <= OWN_WEAPON0 && h >= OWN_WEAPON0 - 3) {
                 weaponOpen = false; handler.removeCallbacks(weaponTimeout);
@@ -1347,54 +1302,6 @@ public class PadView extends View {
         }
         }
         return true;
-    }
-
-    private boolean swipeLogged;
-    /** swipe-look-v2 (issue #7): velocity mapping. Finger speed in
-     * units/sec -> right stick, sqrt gain so slow drags are fine and
-     * quick flicks actually turn. Decay stops the turn when the
-     * finger stops; lift holds briefly so low-FPS polls sample it. */
-    private boolean swipeLook(MotionEvent e) {
-        if (state != STATE_GAME || owned(OWN_CAMERA)) return false;
-        for (int i = 0; i < e.getPointerCount(); i++) {
-            Integer h = owner.get(e.getPointerId(i));
-            if (h == null || h != OWN_SWIPE) continue;
-            float px = swipeLastX, py = swipeLastY; long pt = swipeLastMoveMs;
-            for (int k = 0; k <= e.getHistorySize(); k++) {
-                float x = k < e.getHistorySize() ? e.getHistoricalX(i, k) : e.getX(i);
-                float y = k < e.getHistorySize() ? e.getHistoricalY(i, k) : e.getY(i);
-                long t = k < e.getHistorySize() ? e.getHistoricalEventTime(k) : e.getEventTime();
-                long dt = t - pt;
-                if (dt > 0 && unit > 0) {
-                    float vx = (x - px) / dt * 1000f / unit;
-                    float vy = (y - py) / dt * 1000f / unit;
-                    swipeVx += (vx - swipeVx) * 0.6f;
-                    swipeVy += (vy - swipeVy) * 0.6f;
-                }
-                px = x; py = y; pt = t;
-            }
-            swipeLastX = px; swipeLastY = py; swipeLastMoveMs = e.getEventTime();
-            float nx = swipeAxis(swipeVx), ny = -swipeAxis(swipeVy);
-            float m = (float) Math.hypot(nx, ny);
-            if (m > 1) { nx /= m; ny /= m; }
-            handler.removeCallbacks(swipeDecay);
-            handler.postDelayed(swipeDecay, 50);
-            if (nx != rx || ny != ry) {
-                rx = nx; ry = ny;
-                if (!swipeLogged && (rx != 0 || ry != 0)) {
-                    swipeLogged = true;
-                    log("swipe-look-v2 active gain=sqrt/8 deadzone=0.15 hide_camera=" + (hideCameraStick ? 1 : 0));
-                }
-                return true;
-            }
-            return false;
-        }
-        return false;
-    }
-    private static float swipeAxis(float v) {
-        float a = Math.abs(v);
-        if (a < 0.15f) return 0;
-        return Math.signum(v) * (float) Math.sqrt(Math.min(1f, a / 8f));
     }
 
     private boolean moveSticks(MotionEvent e) {
