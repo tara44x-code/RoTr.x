@@ -6,8 +6,12 @@ Actions, and the APK is downloaded from the release. The owner expects every cha
 before delivery, and honesty about what was only tested on the host and not on the device.
 
 ## Project
-- Fork of the MIT project `Rinto02/rise-of-the-tomb-raider-android-aot` (upstream commit
-  `933d2d731ebee110c017a2a7196723eafc19297e`, after release v0.2.0). Native ARM64 AOT port: Cranelift
+- Fork of the MIT project `Rinto02/rise-of-the-tomb-raider-android-aot`, branch `modern-dxvk` at
+  `38cbba1cb8aeb6cdf703e50e93fd0a1cfb353257` (2026-12-17). Upstream `main` does NOT contain release
+  v0.2.0 (real graphics registry, Win-FG x2, SGSR1/FSR1, DXVK 3.2.1); `modern-dxvk` does. rotrx.1/.2 were
+  wrongly based on `main`; rotrx.3 rebased everything onto `modern-dxvk`.
+- Reusable patch scripts for the launcher live in the chat history only; re-derive from the diff
+  against upstream if the base changes again. Native ARM64 AOT port: Cranelift
   precompiles the owner's ROTTR.exe at first launch, then locks (no JIT). Clean-room Win64 HLE runtime,
   DXVK-Native D3D11 to Vulkan, SDL3.
 - Same idea as the owner's earlier project `tara44x-code/Dmc.Hellgate` (see its HANDOFF_HELLGATE.md).
@@ -48,6 +52,12 @@ before delivery, and honesty about what was only tested on the host and not on t
 - No upstream developer name in the UI: the repo row became "التحديثات"; MIT and third-party licence
   texts are in `assets/licenses/` behind the "التراخيص" row (required by the licences). CI fails if
   `Rinto02` appears in dex or resources.
+- Icon: the owner's hooded portrait, background cut out, round, transparent adaptive background.
+- About (Options page): only the developer line "المطور: مهند سات لنك 🤔", the updates row and the
+  licences row. Location / help / about texts are no longer shown.
+- `autotune-v1`: "🎯 ضبط تلقائي للجهاز" row on Graphics, also applied once on first launch when the
+  user never chose a resolution. SoC tiers: SM8750/8850/8845 and SM8735/8650/8635 -> h720, balanced,
+  60 FPS, FXAA, SGSR1; SM8550/8475/8450 -> h640, balanced, 30; others -> 540, low, 30. RAM <= 9 GB -> low.
 - `Updater.java` (`updater-v1`): quiet check on launcher start, manual check from the updates row.
   Reads `version.json` from our release, downloads `RoTr.x.apk`, checks SHA-256, installs in place
   with PackageInstaller (`REQUEST_INSTALL_PACKAGES`). Upstream updates are never checked.
@@ -56,3 +66,4 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.3: rebased on upstream `modern-dxvk` (v0.2.0 features), new icon, autotune, short About.
