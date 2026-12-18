@@ -340,6 +340,19 @@ public class RottrActivity extends SDLActivity {
     static native int nativeRumbleAmplitude();
     static native void nativeRumbleInit(int present, int amplitude, int sdk);
     static native void nativeTouchLog(String line);
+    // RoTr.x trainer-v1 (android/native/rotrx_trainer*.c)
+    static native void nativeTrInit(String dir);
+    static native long nativeTrFirstExact(int slot, int type, double value);
+    static native long nativeTrSnapshot(int slot);
+    static native long nativeTrNext(int slot, int cmp, double value);
+    static native int nativeTrLock(int slot, int mode, double value);
+    static native int nativeTrLockAddr(int slot, int type, long addr, double value);
+    static native void nativeTrUnlock(int slot);
+    static native void nativeTrReset(int slot);
+    static native long[] nativeTrStatus(int slot);
+    static native String nativeTrReport(String[] names);
+    private TrainerPanel trainerPanel;
+    private TextView trainerBtn;
 
     /* ---- rumble-v3: gamepad motors -> phone vibrator ------------------
      * Native keeps only atomic motor state (xinput.c, XInput + WGI); this
@@ -683,6 +696,41 @@ public class RottrActivity extends SDLActivity {
                 hlp.rightMargin = Math.round(12 * getResources().getDisplayMetrics().density);
                 mLayout.addView(hudView, hlp);
                 hudView.start();
+            }
+
+            /* RoTr.x trainer-v1: ⚡ button (top-left) opens the trainer panel. */
+            try {
+                java.io.File trDir = new java.io.File(getCacheDir(), "trainer");
+                trDir.mkdirs();
+                nativeTrInit(trDir.getAbsolutePath());
+                trainerPanel = new TrainerPanel(this);
+                mLayout.addView(trainerPanel, new RelativeLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                float td = getResources().getDisplayMetrics().density;
+                trainerBtn = new TextView(this);
+                trainerBtn.setText("⚡");
+                trainerBtn.setTextSize(20f);
+                trainerBtn.setGravity(Gravity.CENTER);
+                GradientDrawable tbg = new GradientDrawable();
+                tbg.setShape(GradientDrawable.OVAL);
+                tbg.setColor(Color.argb(170, 60, 10, 22));
+                tbg.setStroke(Math.round(2 * td), Color.rgb(255, 84, 104));
+                trainerBtn.setBackground(tbg);
+                trainerBtn.setOnClickListener(v -> {
+                    if (trainerPanel.isOpen()) trainerPanel.hide();
+                    else { if (padView != null) padView.clearInput("trainer open"); trainerPanel.show(); }
+                });
+                RelativeLayout.LayoutParams tlp = new RelativeLayout.LayoutParams(Math.round(46 * td), Math.round(46 * td));
+                tlp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+                tlp.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
+                tlp.topMargin = Math.round(8 * td);
+                tlp.leftMargin = Math.round(12 * td);
+                mLayout.addView(trainerBtn, tlp);
+                trainerBtn.setTranslationZ(40 * td);  // above the pad; never bringToFront()
+                trainerPanel.setTranslationZ(30 * td);
+                Log.i("ROTTRRecomp", "rotrx trainer-v1 ready");
+            } catch (Throwable t) {
+                Log.e("ROTTRRecomp", "rotrx trainer-v1 init failed " + t);
             }
 
             /* Gamepad name popup: top-right, under the HUD pill, auto-hides. */

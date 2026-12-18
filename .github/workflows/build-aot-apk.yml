@@ -20,6 +20,10 @@ jobs:
           fetch-depth: 0
       - name: Audit clean tree (zero game files)
         run: python3 tools/audit_clean_tree.py
+      - name: RoTr.x trainer scanner tests (trainer-v1)
+        run: |
+          cc -O2 -std=gnu11 -Wall -Wextra -Werror -Iandroid/native tests/test_rotrx_trainer.c android/native/rotrx_trainer.c -lm -lpthread -o /tmp/test_rotrx_trainer
+          /tmp/test_rotrx_trainer
       - name: Movie bar detector tests (skip-v2)
         run: |
           rm -rf /tmp/mbt
@@ -357,6 +361,9 @@ jobs:
           grep -m1 -F 'rotrx splash-v1 shown' /tmp/dex.strings
           grep -m1 -F 'rotrx gyro-v1 on sens=' /tmp/dex.strings
           grep -m1 -F 'rotrx autotune-v1' /tmp/dex.strings
+          grep -m1 -F 'rotrx trainer-v1 ready' /tmp/dex.strings
+          grep -m1 -F 'RoTr.x trainer-v1 report' /tmp/libmain.strings
+          unzip -p "$APK" lib/arm64-v8a/libmain19.so | strings | grep -m1 -F 'RoTr.x trainer-v1 report'
           grep -m1 -F 'releases/download/latest/' /tmp/dex.strings
           ! grep -q -i 'rinto02' /tmp/dex.strings
           APK="$APK" python3 -c "import os,sys,zipfile; d=zipfile.ZipFile(os.environ['APK']).read('resources.arsc'); sys.exit(1 if (b'Rinto02' in d or 'Rinto02'.encode('utf-16-le') in d) else 0)"

@@ -1,0 +1,54 @@
+/* RoTr.x trainer-v1 JNI bindings for RottrActivity (game process). */
+#include <jni.h>
+#include <stdlib.h>
+#include <string.h>
+#include "rotrx_trainer.h"
+
+extern uint64_t w64_image_base, w64_image_size;
+
+#define F(name) Java_com_rottr_android_RottrActivity_##name
+
+JNIEXPORT void JNICALL F(nativeTrInit)(JNIEnv *env, jclass c, jstring dir)
+{
+    const char *d = (*env)->GetStringUTFChars(env, dir, NULL);
+    tr_init(d);
+    (*env)->ReleaseStringUTFChars(env, dir, d);
+    if (w64_image_base && w64_image_size) tr_set_exe_range(w64_image_base, w64_image_base + w64_image_size);
+}
+JNIEXPORT jlong JNICALL F(nativeTrFirstExact)(JNIEnv *e, jclass c, jint slot, jint type, jdouble v)
+{
+    if (w64_image_base && w64_image_size) tr_set_exe_range(w64_image_base, w64_image_base + w64_image_size);
+    return tr_first_exact(slot, type, v);
+}
+JNIEXPORT jlong JNICALL F(nativeTrSnapshot)(JNIEnv *e, jclass c, jint slot) { return tr_snapshot(slot); }
+JNIEXPORT jlong JNICALL F(nativeTrNext)(JNIEnv *e, jclass c, jint slot, jint cmp, jdouble v) { return tr_next(slot, cmp, v); }
+JNIEXPORT jint JNICALL F(nativeTrLock)(JNIEnv *e, jclass c, jint slot, jint mode, jdouble v) { return tr_lock(slot, mode, v); }
+JNIEXPORT jint JNICALL F(nativeTrLockAddr)(JNIEnv *e, jclass c, jint slot, jint type, jlong a, jdouble v)
+{ return tr_lock_addr(slot, type, (uint64_t)a, v); }
+JNIEXPORT void JNICALL F(nativeTrUnlock)(JNIEnv *e, jclass c, jint slot) { tr_unlock(slot); }
+JNIEXPORT void JNICALL F(nativeTrReset)(JNIEnv *e, jclass c, jint slot) { tr_reset(slot); }
+JNIEXPORT jlongArray JNICALL F(nativeTrStatus)(JNIEnv *env, jclass c, jint slot)
+{
+    int64_t st[4];
+    tr_status(slot, st);
+    st[3] = tr_count(slot);
+    jlongArray a = (*env)->NewLongArray(env, 4);
+    jlong v[4] = { st[0], st[1], st[2], st[3] };
+    (*env)->SetLongArrayRegion(env, a, 0, 4, v);
+    return a;
+}
+JNIEXPORT jstring JNICALL F(nativeTrReport)(JNIEnv *env, jclass c, jobjectArray names)
+{
+    const char *nm[8] = { 0 };
+    jstring js[8] = { 0 };
+    int n = names ? (*env)->GetArrayLength(env, names) : 0;
+    for (int i = 0; i < n && i < 8; i++) {
+        js[i] = (jstring)(*env)->GetObjectArrayElement(env, names, i);
+        if (js[i]) nm[i] = (*env)->GetStringUTFChars(env, js[i], NULL);
+    }
+    char *r = tr_report(nm);
+    for (int i = 0; i < n && i < 8; i++) if (js[i]) (*env)->ReleaseStringUTFChars(env, js[i], nm[i]);
+    jstring out = (*env)->NewStringUTF(env, r ? r : "");
+    free(r);
+    return out;
+}

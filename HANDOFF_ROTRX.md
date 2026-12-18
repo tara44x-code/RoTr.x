@@ -65,6 +65,18 @@ before delivery, and honesty about what was only tested on the host and not on t
   deadzone 0.03 rad/s, gain 0.55 x sensitivity, added to the touch right stick in `sendPad()`. Off while
   a finger owns the camera stick or swipe-look, in menus, the editor, or with a real gamepad. Prefs
   `rotrx_gyro_on` (default off), `rotrx_gyro_sens` (20..300 %), `rotrx_gyro_inv_x/y`; rows on Controls.
+- Trainer (`trainer-v1`): native `android/native/rotrx_trainer.c` (+ `_jni.c`, `.h`), compiled into both
+  libmain and libmain19; host test `tests/test_rotrx_trainer.c` runs in CI. Scans process memory regions
+  (anon rw-p, `[anon:*]` heaps except dalvik/stack, the `memfd:w64heap` arena), resident pages only
+  (mincore), reads/writes through process_vm_readv/writev. Per slot: exact int32 scans (first/next),
+  unknown float = snapshot file in `cacheDir/trainer` then decreased/increased/unchanged; lock <= 64
+  addresses (value / current), freeze thread every 100 ms. Report: regions, locked addresses, 256 bytes
+  around each, level-1 pointers inside the exe image.
+- `TrainerPanel.java`: ⚡ button top-left in the game (translationZ, never bringToFront), Arabic cards:
+  0 health (unknown float, lock current), 1 ammo (exact, lock current), 2 resources (999), 3 skill points
+  (99), 4 XP (typed value), 5 coins (9999). Built-in number pad (no soft keyboard over SDL). Status line
+  per cheat from nativeTrStatus (addresses / writes / failures). Damage, speed and slow motion are NOT
+  done: they need code hooks or known addresses from the owner's report.
 - `Updater.java` (`updater-v1`): quiet check on launcher start, manual check from the updates row.
   Reads `version.json` from our release, downloads `RoTr.x.apk`, checks SHA-256, installs in place
   with PackageInstaller (`REQUEST_INSTALL_PACKAGES`). Upstream updates are never checked.
@@ -73,5 +85,6 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.5: trainer-v1 (guided scans + freeze + engine report).
 - 0.2.0-rotrx.4: start-up video, gyroscope camera/aim.
 - 0.2.0-rotrx.3: rebased on upstream `modern-dxvk` (v0.2.0 features), new icon, autotune, short About.
