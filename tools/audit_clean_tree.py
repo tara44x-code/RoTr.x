@@ -35,7 +35,7 @@ def main():
         if p.suffix.lower() in FORBIDDEN_EXTS and rel not in ("android/gradle/wrapper/gradle-wrapper.jar", "android/rotrx-release.p12"):  # RoTr.x: signing key committed on purpose (sideload fan build, owner decision)
             errs.append(f"forbidden binary/asset extension: {rel}")
             continue
-        if p.stat().st_size > 2 * 1024 * 1024:
+        if p.stat().st_size > 2 * 1024 * 1024 and rel != "android/app/src/main/res/raw/rotrx_splash.mp4":  # RoTr.x: owner's own start-up video
             errs.append(f"file > 2 MiB: {rel} ({p.stat().st_size} B)")
             continue
         if rel == "tools/audit_clean_tree.py":
