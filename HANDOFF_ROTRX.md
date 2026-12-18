@@ -132,6 +132,10 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.15: owner's first hooks report on device (rotrx.14): found=0x3f, god hits 30986 writes 1,
+  ammo hits 21678 writes 1, items writes 13, skill hits 0 (skill screen not opened), reload hits 3272
+  (not enabled), damage on but writes 0 (unclear: no fight yet, or the god site only sees Lara), ct not
+  imported. Fix: idle hook cards re-read "found" when the panel opens (built before the exe scan).
 - 0.2.0-rotrx.14: ct-v1 table import + per-script toggles.
 - 0.2.0-rotrx.13: hooks-v1 + speed-v1, panel of toggles.
 - 0.2.0-rotrx.12: trainer-v5 after the owner's rotrx.11 report (aob=match, offsets 2A8/28/2C4 confirmed, but

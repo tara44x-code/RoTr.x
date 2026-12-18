@@ -534,7 +534,20 @@ final class TrainerPanel extends FrameLayout {
                 .show();
     }
 
-    void show() { setVisibility(VISIBLE); bringToFrontZ(); for (Cheat c : cheats) refreshStatus(c); }
+    void show() {
+        setVisibility(VISIBLE); bringToFrontZ();
+        // hooks-v1 fix (rotrx.15): the panel is built before the exe is scanned,
+        // so idle hook cards re-read "found" every time the panel opens
+        for (Cheat c : cheats) {
+            if (c.kind == 4 && !c.locked && c.status != null) {
+                boolean f = hookFound(c);
+                setStatus(c, f ? "مو مفعّل" : "⚠ هالغشّة ما انلكت بنسختك من اللعبة",
+                        f ? Color.rgb(170, 160, 170) : Color.rgb(255, 160, 120));
+            }
+            refreshStatus(c);
+        }
+        refreshCt();
+    }
     void hide() { setVisibility(GONE); }
     boolean isOpen() { return getVisibility() == VISIBLE; }
     private void bringToFrontZ() { setTranslationZ(dp(30)); }
