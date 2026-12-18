@@ -88,6 +88,15 @@ before delivery, and honesty about what was only tested on the host and not on t
   (99), 4 XP (typed value), 5 coins (9999). Built-in number pad (no soft keyboard over SDL). Status line
   per cheat from nativeTrStatus (addresses / writes / failures). Damage, speed and slow motion are NOT
   done: they need code hooks or known addresses from the owner's report.
+- trainer-v3 (rotrx.10): layout facts from the owner's CE table (author mul0, "1.0 build 0.0_64", all
+  scripts are code hooks, unusable as such): health component H = [P+0x2A8], int hp at H+0x28, float hp
+  at H+0x2C, int max at P+0x2C4, player flag [[H+8]+0x20] != 0; item/ammo counts are WORDs at node+0x0C
+  (node = {next, id@8, count@0xC}); skill points int32 at obj+0x44; clip int32 at weapon+0x588.
+  `tr_struct_probe` finds the godmode instruction bytes in the mapped exe (masked AOB) and takes the
+  offsets from it. `tr_actors_scan` walks resident memory for P/H pairs; god = keep player hp at max;
+  damage = for flag==0 actors scale each hp drop x5; rescan every ~12 s. Ammo, resources, coins scan as
+  int16; resources lock walks the item list and sets every count to 999 (TR_MAX_LOCK 512).
+  Owner's rotrx.9 report: int32 scans never converged (2.4 M results) = wrong width.
 - `Updater.java` (`updater-v1`): quiet check on launcher start, manual check from the updates row.
   Reads `version.json` from our release, downloads `RoTr.x.apk`, checks SHA-256, installs in place
   with PackageInstaller (`REQUEST_INSTALL_PACKAGES`). Upstream updates are never checked.
@@ -96,6 +105,7 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.10: trainer-v3 (auto god, damage x5, word scans, item list).
 - 0.2.0-rotrx.9: owner confirmed rotrx.8 runs like upstream (54-60 FPS). trainer-v2: exe range read at every
   JNI call (v1 report said exe 0x0-0x0 because init runs before the exe is mapped); report marks unscanned
   cheats. First owner report had no scans at all (results=0 everywhere).

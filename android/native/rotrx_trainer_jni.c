@@ -60,3 +60,18 @@ JNIEXPORT jstring JNICALL F(nativeTrReport)(JNIEnv *env, jclass c, jobjectArray 
     free(r);
     return out;
 }
+
+/* trainer-v3: structure cheats */
+JNIEXPORT jint JNICALL F(nativeTrGod)(JNIEnv *e, jclass c, jint on) { sync_exe(); return tr_god(on); }
+JNIEXPORT jint JNICALL F(nativeTrDamage)(JNIEnv *e, jclass c, jint on, jfloat m) { sync_exe(); return tr_damage(on, m); }
+JNIEXPORT jint JNICALL F(nativeTrItemsWalk)(JNIEnv *e, jclass c, jint slot, jint v) { return tr_items_walk(slot, v); }
+JNIEXPORT jlongArray JNICALL F(nativeTrHpStatus)(JNIEnv *env, jclass c)
+{
+    int64_t st[8];
+    tr_hp_status(st);
+    jlongArray a = (*env)->NewLongArray(env, 8);
+    jlong v[8];
+    for (int i = 0; i < 8; i++) v[i] = st[i];
+    (*env)->SetLongArrayRegion(env, a, 0, 8, v);
+    return a;
+}

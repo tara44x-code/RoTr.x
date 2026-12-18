@@ -97,6 +97,70 @@ int main(void)
     printf("report bytes: %zu\n", strlen(r));
     free(r);
 
+    /* ---- trainer-v3: structure cheats (CE-table layout) ---- */
+    {
+        uint8_t *exe = mmap(NULL, 1 << 16, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        static const uint8_t god[] = { 0x48, 0x8B, 0x81, 0xA8, 0x02, 0x00, 0x00, 0x66, 0x0F, 0x6E, 0x40, 0x28, 0x0F, 0x5B, 0xC0 };
+        memcpy(exe + 0x1234, god, sizeof god);
+        tr_set_exe_range((uint64_t)(uintptr_t)exe, (uint64_t)(uintptr_t)exe + (1 << 16));
+        CHECK(tr_struct_probe() == 1);
+        uint8_t *P = heap + 0x700000, *H = heap + 0x710000, *X = heap + 0x720000;
+        uint8_t *E = heap + 0x730000, *EH = heap + 0x740000, *EX = heap + 0x750000;
+        uint64_t q; int32_t v; float f;
+        q = (uint64_t)(uintptr_t)H; memcpy(P + 0x2A8, &q, 8); v = 100; memcpy(P + 0x2C4, &v, 4);
+        q = (uint64_t)(uintptr_t)X; memcpy(H + 8, &q, 8); v = 1; memcpy(X + 0x20, &v, 4);
+        v = 100; f = 100.f; memcpy(H + 0x28, &v, 4); memcpy(H + 0x2C, &f, 4);
+        q = (uint64_t)(uintptr_t)EH; memcpy(E + 0x2A8, &q, 8); v = 200; memcpy(E + 0x2C4, &v, 4);
+        q = (uint64_t)(uintptr_t)EX; memcpy(EH + 8, &q, 8); v = 0; memcpy(EX + 0x20, &v, 4);
+        v = 200; f = 200.f; memcpy(EH + 0x28, &v, 4); memcpy(EH + 0x2C, &f, 4);
+        int pl = 0;
+        int na = tr_actors_scan(&pl);
+        printf("actors=%d players=%d\n", na, pl);
+        CHECK(pl == 1 && na >= 2);
+        CHECK(tr_god(1) == 1);
+        v = 35; f = 35.f; memcpy(H + 0x28, &v, 4); memcpy(H + 0x2C, &f, 4);   /* Lara hit */
+        sleep_ms(200);
+        memcpy(&v, H + 0x28, 4); memcpy(&f, H + 0x2C, 4);
+        printf("god hp=%d %g\n", v, f);
+        CHECK(v == 100 && f == 100.f);
+        CHECK(tr_damage(1, 5.0f) >= 1);
+        sleep_ms(120);
+        v = 190; f = 190.f; memcpy(EH + 0x28, &v, 4); memcpy(EH + 0x2C, &f, 4); /* enemy loses 10 */
+        sleep_ms(200);
+        memcpy(&v, EH + 0x28, 4);
+        printf("enemy hp after x5 damage=%d\n", v);
+        CHECK(v == 150);
+        int64_t hs[8]; tr_hp_status(hs);
+        CHECK(hs[4] >= 1 && hs[5] >= 1);
+        tr_god(0); tr_damage(0, 0);
+        sleep_ms(150);
+
+        /* items list: node {next, id, count:word} */
+        uint8_t *n1 = heap + 0x760000, *n2 = heap + 0x760100, *n3 = heap + 0x760200;
+        q = (uint64_t)(uintptr_t)n2; memcpy(n1, &q, 8); v = 11; memcpy(n1 + 8, &v, 4);
+        q = (uint64_t)(uintptr_t)n3; memcpy(n2, &q, 8); v = 12; memcpy(n2 + 8, &v, 4);
+        q = 0;                       memcpy(n3, &q, 8); v = 13; memcpy(n3 + 8, &v, 4);
+        uint16_t w = 7; memcpy(n1 + 12, &w, 2); w = 3; memcpy(n2 + 12, &w, 2); w = 41; memcpy(n3 + 12, &w, 2);
+        CHECK(tr_lock_addr(2, TR_INT32, (uint64_t)(uintptr_t)(n1 + 12), 0) == 1);
+        tr_unlock(2);
+        /* seed by a word scan like the panel does */
+        int64_t c16 = tr_first_exact(3, TR_INT16, 7);
+        printf("word scan 7: %lld\n", (long long)c16);
+        CHECK(c16 >= 1);
+        w = 6; memcpy(n1 + 12, &w, 2);
+        c16 = tr_next(3, TR_CMP_EXACT, 6);
+        printf("word next 6: %lld\n", (long long)c16);
+        CHECK(c16 >= 1 && c16 <= 64);
+        CHECK(tr_lock(3, TR_LOCK_VALUE, 999) >= 1);
+        int added = tr_items_walk(3, 999);
+        printf("items walk added=%d\n", added);
+        sleep_ms(250);
+        uint16_t a1, a2, a3; memcpy(&a1, n1 + 12, 2); memcpy(&a2, n2 + 12, 2); memcpy(&a3, n3 + 12, 2);
+        printf("items now %u %u %u\n", a1, a2, a3);
+        CHECK(a1 == 999 && a2 == 999 && a3 == 999);
+        tr_unlock(3);
+    }
+
     tr_unlock(0);
     *ammo = 3;
     sleep_ms(250);

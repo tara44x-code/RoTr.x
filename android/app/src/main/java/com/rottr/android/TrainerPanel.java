@@ -29,18 +29,21 @@ import android.widget.Toast;
  * cheat into an automatic one in a later build.
  */
 final class TrainerPanel extends FrameLayout {
-    static final int T_INT = 0, T_FLOAT = 1;
+    static final int T_INT = 0, T_FLOAT = 1, T_WORD = 2;
     static final int CMP_EXACT = 0, CMP_DEC = 1, CMP_INC = 2, CMP_SAME = 3;
     static final int LOCK_VALUE = 0, LOCK_CURRENT = 2;
 
-    /** One cheat card. kind: 0 = unknown float (health), 1 = exact number. */
+    /** One cheat card. kind: 0 = unknown float, 1 = exact number, 2 = auto god, 3 = auto damage. */
     private static final class Cheat {
         final int slot, kind; final String title, help; final double lockValue; final int lockMode;
+        int type = T_INT; boolean walkItems;
         TextView status; boolean busy, locked;
         Cheat(int slot, int kind, String title, String help, int lockMode, double lockValue) {
             this.slot = slot; this.kind = kind; this.title = title; this.help = help;
             this.lockMode = lockMode; this.lockValue = lockValue;
         }
+        Cheat word() { type = T_WORD; return this; }
+        Cheat items() { walkItems = true; return this; }
     }
 
     private final Activity act;
@@ -60,30 +63,29 @@ final class TrainerPanel extends FrameLayout {
         super(a);
         act = a;
         dens = a.getResources().getDisplayMetrics().density;
+        // trainer-v3: data layout from the owner's CE table (health component,
+        // 16-bit item counts). Auto cheats first, guided searches after.
         cheats = new Cheat[]{
-            new Cheat(0, 0, "❤️ دم لا نهائي",
-                "١) وانت دمك كامل دوس «بدء».\n٢) انضرب شوية ودوس «نقص».\n٣) لا تنضرب ودوس «ما تغير».\n"
-                + "كرر ٢ و٣ لحد ما النتائج تصير أقل من 64، وبعدين استنى الدم يرجع كامل ودوس «تفعيل».",
-                LOCK_CURRENT, 0),
-            new Cheat(1, 1, "🔫 ذخيرة لا نهائية",
-                "اكتب عدد الطلقات اللي تشوفه ودوس «بحث». ارمي طلقة واكتب العدد الجديد ودوس «تالي». "
-                + "لما النتائج تقل عن 64 عبّي المخزن ودوس «تفعيل».",
-                LOCK_CURRENT, 0),
-            new Cheat(2, 1, "🪵 موارد (999)",
-                "افتح الحقيبة واكتب عدد مورد واحد (مثلاً الخشب) ودوس «بحث». اجمع أو استعمل منه، اكتب العدد الجديد ودوس «تالي». "
-                + "بعدين «تفعيل» يخليه 999.",
-                LOCK_VALUE, 999),
+            new Cheat(6, 2, "❤️ دم لا نهائي (تلقائي)",
+                "دوس «تشغيل» وانت باللعب (مو بالقائمة). يلكه لارا وحده ويرجّع دمها كامل كل ما ينقص.",
+                LOCK_VALUE, 0),
+            new Cheat(7, 3, "💥 دمج عالي x5 (تلقائي)",
+                "دوس «تشغيل» وبعدين قاتل. كل ضربة على العدو تنقّص دمه 5 أضعاف. يحدّث الأعداء وحده كل كم ثانية.",
+                LOCK_VALUE, 0),
+            new Cheat(1, 1, "🔫 ذخيرة (999)",
+                "اكتب عدد الأسهم أو الطلقات اللي يبين ودوس «بحث». ارمي وحدة واكتب العدد الجديد ودوس «تالي». "
+                + "لما يصير «تكدر تفعّل» دوس «تفعيل».",
+                LOCK_VALUE, 999).word(),
+            new Cheat(2, 1, "🪵 كل الموارد (999)",
+                "افتح الحقيبة، اكتب عدد مورد واحد (مثلاً الخشب) ودوس «بحث». اجمع أو اصرف منه، اكتب العدد الجديد ودوس «تالي». "
+                + "«تفعيل» يخليه 999 ويدور على باقي الموارد اللي بنفس القائمة ويخليها 999 هم.",
+                LOCK_VALUE, 999).word().items(),
             new Cheat(3, 1, "⭐ نقاط المهارات (99)",
-                "من شاشة المهارات اكتب عدد النقاط ودوس «بحث». لما يتغير العدد (تشتري مهارة أو تاخذ نقطة) اكتب الجديد ودوس «تالي». "
-                + "بعدين «تفعيل» يخليها 99.",
+                "من شاشة المهارات اكتب عدد النقاط ودوس «بحث». لما يتغير العدد اكتب الجديد ودوس «تالي». «تفعيل» يخليها 99.",
                 LOCK_VALUE, 99),
-            new Cheat(4, 1, "📈 خبرة XP",
-                "اكتب الخبرة اللي تشوفها بشاشة المهارات ودوس «بحث». اكسب خبرة واكتب الرقم الجديد ودوس «تالي». "
-                + "«تفعيل» يثبتها على الرقم اللي بالخانة (اكتب الرقم اللي تريده قبل التفعيل).",
-                LOCK_VALUE, -1),
-            new Cheat(5, 1, "💰 عملات",
+            new Cheat(5, 1, "💰 عملات (9999)",
                 "اكتب عدد العملات ودوس «بحث». صرف أو اجمع، اكتب الجديد ودوس «تالي». «تفعيل» يخليها 9999.",
-                LOCK_VALUE, 9999),
+                LOCK_VALUE, 9999).word(),
         };
         build();
         setVisibility(GONE);
@@ -168,7 +170,7 @@ final class TrainerPanel extends FrameLayout {
         LinearLayout.LayoutParams wide2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
         wide2.topMargin = dp(6);
         left.addView(btn("✕ إغلاق", v -> hide()), wide2);
-        TextView soon = text("💥 الدمج العالي، ⚡ السرعة و🐢 الإبطاء: تنضاف بعد ما تدزلي تقرير الفحص.",
+        TextView soon = text("⚡ السرعة و🐢 الإبطاء: بالمرحلة الجاية.",
                 11f, Color.rgb(200, 180, 190), false);
         soon.setPadding(0, dp(8), 0, 0);
         left.addView(soon);
@@ -195,6 +197,18 @@ final class TrainerPanel extends FrameLayout {
         card.addView(help);
         LinearLayout row = new LinearLayout(act);
         row.setOrientation(LinearLayout.HORIZONTAL);
+        if (c.kind == 2 || c.kind == 3) {
+            addBtn(row, "▶ تشغيل", v -> autoOn(c));
+            addBtn(row, "⏹ إيقاف", v -> autoOff(c));
+            card.addView(row);
+            c.status = text("الحالة: مو مفعّل", 12.5f, Color.rgb(170, 160, 170), true);
+            c.status.setPadding(0, dp(4), 0, 0);
+            card.addView(c.status);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            alp.bottomMargin = dp(8);
+            card.setLayoutParams(alp);
+            return card;
+        }
         if (c.kind == 0) {
             addBtn(row, "بدء", v -> startUnknown(c));
             addBtn(row, "نقص", v -> next(c, CMP_DEC));
@@ -272,7 +286,7 @@ final class TrainerPanel extends FrameLayout {
         Double v = typed();
         if (v == null) return;
         RottrActivity.nativeTrUnlock(c.slot);
-        work(c, "دا أدور على " + v.longValue() + "…", () -> RottrActivity.nativeTrFirstExact(c.slot, T_INT, v), n -> showCount(c, n));
+        work(c, "دا أدور على " + v.longValue() + "…", () -> RottrActivity.nativeTrFirstExact(c.slot, c.type, v), n -> showCount(c, n));
     }
 
     private void next(Cheat c, int cmp) {
@@ -291,6 +305,10 @@ final class TrainerPanel extends FrameLayout {
                 return;
             }
             c.locked = n > 0;
+            if (n > 0 && c.walkItems) {
+                int added = RottrActivity.nativeTrItemsWalk(c.slot, (int) v);
+                Log.i("ROTTRRecomp", "rotrx trainer-v3 items walk added=" + added);
+            }
             refreshStatus(c);
             Log.i("ROTTRRecomp", "rotrx trainer-v1 lock slot=" + c.slot + " n=" + n);
         });
@@ -302,8 +320,39 @@ final class TrainerPanel extends FrameLayout {
         setStatus(c, "مو مفعّل", Color.rgb(170, 160, 170));
     }
 
+    private void autoOn(Cheat c) {
+        work(c, c.kind == 2 ? "دا أدور على لارا…" : "دا أدور على الأعداء…",
+                () -> c.kind == 2 ? RottrActivity.nativeTrGod(1) : RottrActivity.nativeTrDamage(1, 5f),
+                n -> {
+                    if (n == -1) { setStatus(c, "❌ نسخة اللعبة غير مطابقة للجدول، دزلي التقرير", Color.rgb(255, 120, 120)); return; }
+                    c.locked = true;
+                    Log.i("ROTTRRecomp", "rotrx trainer-v3 auto kind=" + c.kind + " n=" + n);
+                    refreshStatus(c);
+                });
+    }
+
+    private void autoOff(Cheat c) {
+        if (c.kind == 2) RottrActivity.nativeTrGod(0); else RottrActivity.nativeTrDamage(0, 0f);
+        c.locked = false;
+        setStatus(c, "مو مفعّل", Color.rgb(170, 160, 170));
+    }
+
     private void refreshStatus(Cheat c) {
         if (!c.locked || c.busy) return;
+        if (c.kind == 2 || c.kind == 3) {
+            long[] h;
+            try { h = RottrActivity.nativeTrHpStatus(); } catch (Throwable t) { return; }
+            if (h == null) return;
+            if (c.kind == 2) {
+                if (h[3] == 0) setStatus(c, "⏳ شغّال بس بعده ما لكه لارا، امشي شوية بالمرحلة", Color.rgb(255, 210, 120));
+                else setStatus(c, "✅ لكه لارا · رجّع الدم " + h[4] + " مرة", Color.rgb(120, 235, 150));
+            } else {
+                long enemies = h[2] - h[3];
+                if (enemies <= 0) setStatus(c, "⏳ شغّال، ماكو أعداء قريبين هسه", Color.rgb(255, 210, 120));
+                else setStatus(c, "✅ " + enemies + " عدو · ضاعف " + h[5] + " ضربة", Color.rgb(120, 235, 150));
+            }
+            return;
+        }
         long[] st;
         try { st = RottrActivity.nativeTrStatus(c.slot); } catch (Throwable t) { return; }
         if (st == null || st[0] == 0) { c.locked = false; setStatus(c, "مو مفعّل", Color.rgb(170, 160, 170)); return; }
@@ -314,8 +363,8 @@ final class TrainerPanel extends FrameLayout {
 
     private void runReport() {
         Toast.makeText(act, "🧪 دا أفحص…", Toast.LENGTH_SHORT).show();
-        String[] names = new String[cheats.length];
-        for (int i = 0; i < cheats.length; i++) names[i] = cheats[i].title;
+        String[] names = new String[8];
+        for (Cheat ch : cheats) if (ch.slot >= 0 && ch.slot < 8) names[ch.slot] = ch.title;
         new Thread(() -> {
             String r;
             try { r = RottrActivity.nativeTrReport(names); } catch (Throwable t) { r = "report failed: " + t; }

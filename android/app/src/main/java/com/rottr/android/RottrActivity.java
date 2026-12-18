@@ -320,6 +320,10 @@ public class RottrActivity extends SDLActivity {
     static native void nativeTrReset(int slot);
     static native long[] nativeTrStatus(int slot);
     static native String nativeTrReport(String[] names);
+    static native int nativeTrGod(int on);
+    static native int nativeTrDamage(int on, float mult);
+    static native int nativeTrItemsWalk(int slot, int value);
+    static native long[] nativeTrHpStatus();
     private TrainerPanel trainerPanel;
     private TextView trainerBtn;
 

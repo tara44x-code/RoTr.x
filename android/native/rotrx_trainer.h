@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-enum { TR_INT32 = 0, TR_FLOAT = 1 };
+enum { TR_INT32 = 0, TR_FLOAT = 1, TR_INT16 = 2 };
 enum { TR_CMP_EXACT = 0, TR_CMP_DECREASED = 1, TR_CMP_INCREASED = 2, TR_CMP_UNCHANGED = 3, TR_CMP_CHANGED = 4 };
 enum { TR_LOCK_VALUE = 0, TR_LOCK_KEEP = 1, TR_LOCK_CURRENT = 2 };
 
@@ -20,3 +20,9 @@ void tr_unlock(int slot);
 void tr_status(int slot, int64_t out[3]);
 void tr_reset(int slot);
 char *tr_report(const char *const *names);
+int tr_struct_probe(void);
+int tr_actors_scan(int *nplayers);
+int tr_god(int on);
+int tr_damage(int on, float mult);
+void tr_hp_status(int64_t out[8]);
+int tr_items_walk(int slot, int value);

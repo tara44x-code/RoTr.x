@@ -37,7 +37,7 @@
 
 #define TR_SLOTS 8
 #define TR_CHUNK (1u << 20)
-#define TR_MAX_LOCK 64
+#define TR_MAX_LOCK 512
 #define TR_MAX_REGIONS 8192
 
 typedef struct { uint64_t start, end; char name[64]; } tr_region;
@@ -52,6 +52,7 @@ typedef struct {
     int nlock;
     uint64_t lock_addr[TR_MAX_LOCK];
     uint32_t lock_val[TR_MAX_LOCK];
+    uint8_t lock_size[TR_MAX_LOCK];   /* trainer-v3: 2 (word) or 4 bytes */
     int64_t lock_writes;
     int lock_fail;
 } tr_slot;
@@ -151,6 +152,7 @@ static int for_resident(uint64_t s, uint64_t e, run_fn fn, void *ctx)
 /* ------------------------------------------------------------ helpers */
 static int val_match(int type, uint32_t raw, double want)
 {
+    if (type == TR_INT16) return (uint16_t)raw == (uint16_t)llround(want);
     if (type == TR_INT32) return (int32_t)raw == (int32_t)llround(want);
     float f; memcpy(&f, &raw, 4);
     if (!isfinite(f)) return 0;
@@ -161,6 +163,7 @@ static int val_match(int type, uint32_t raw, double want)
 
 static double as_double(int type, uint32_t raw)
 {
+    if (type == TR_INT16) return (double)(uint16_t)raw;
     if (type == TR_INT32) return (double)(int32_t)raw;
     float f; memcpy(&f, &raw, 4);
     return (double)f;
@@ -180,8 +183,9 @@ static int exact_run(uint64_t s, uint64_t e, void *vctx)
     for (uint64_t c = s; c < e; c += TR_CHUNK) {
         size_t n = (size_t)((e - c) < TR_CHUNK ? (e - c) : TR_CHUNK);
         if (rd(c, x->buf, n)) continue;
-        for (size_t i = 0; i + 4 <= n; i += 4) {
-            uint32_t v; memcpy(&v, x->buf + i, 4);
+        size_t step = x->type == TR_INT16 ? 2 : 4;
+        for (size_t i = 0; i + step <= n; i += step) {
+            uint32_t v = 0; memcpy(&v, x->buf + i, step);
             if (!val_match(x->type, v, x->want)) continue;
             tr_rec r = { c + i, v, 0 };
             fwrite(&r, sizeof r, 1, x->out);
@@ -266,6 +270,7 @@ static int cmp_ok(int type, int cmp, uint32_t oldv, uint32_t nowv, double want)
         return 0;
     }
     int32_t o = (int32_t)oldv, n = (int32_t)nowv;
+    if (type == TR_INT16) { o = (uint16_t)oldv; n = (uint16_t)nowv; }
     switch (cmp) {
     case TR_CMP_DECREASED: return n < o;
     case TR_CMP_INCREASED: return n > o;
@@ -304,9 +309,10 @@ int64_t tr_next(int slot, int cmp, double value)
         }
     } else {
         tr_rec r;
+        size_t vs = S->type == TR_INT16 ? 2 : 4;
         while (fread(&r, sizeof r, 1, in) == 1) {
-            uint32_t v;
-            if (rd(r.addr, &v, 4)) continue;
+            uint32_t v = 0;
+            if (rd(r.addr, &v, vs)) continue;
             if (!cmp_ok(S->type, cmp, r.val, v, value)) continue;
             tr_rec o = { r.addr, v, 0 };
             fwrite(&o, sizeof o, 1, out);
@@ -334,7 +340,8 @@ int tr_results(int slot, uint64_t *addr, double *val, int max)
     tr_rec r;
     while (in && n < max && fread(&r, sizeof r, 1, in) == 1) {
         uint32_t v = r.val;
-        rd(r.addr, &v, 4);
+        if (g_slot[slot].type == TR_INT16) { uint16_t w; if (!rd(r.addr, &w, 2)) v = w; }
+        else rd(r.addr, &v, 4);
         addr[n] = r.addr;
         val[n] = as_double(g_slot[slot].type, v);
         n++;
@@ -355,10 +362,11 @@ static void *freeze_main(void *arg)
         for (int s = 0; s < TR_SLOTS; s++) {
             tr_slot *S = &g_slot[s];
             for (int i = 0; i < S->nlock; i++) {
-                uint32_t cur;
-                if (rd(S->lock_addr[i], &cur, 4)) { S->lock_fail++; continue; }
-                if (cur != S->lock_val[i]) {
-                    if (wr(S->lock_addr[i], &S->lock_val[i], 4)) S->lock_fail++;
+                uint32_t cur = 0;
+                size_t sz = S->lock_size[i] ? S->lock_size[i] : 4;
+                if (rd(S->lock_addr[i], &cur, sz)) { S->lock_fail++; continue; }
+                if (memcmp(&cur, &S->lock_val[i], sz) != 0) {
+                    if (wr(S->lock_addr[i], &S->lock_val[i], sz)) S->lock_fail++;
                     else S->lock_writes++;
                 }
             }
@@ -384,19 +392,22 @@ int tr_lock(int slot, int mode, double value)
     if (slot < 0 || slot >= TR_SLOTS) return -1;
     pthread_mutex_lock(&g_mu);
     tr_slot *S = &g_slot[slot];
-    if (S->have != 1 || S->count <= 0 || S->count > TR_MAX_LOCK) { pthread_mutex_unlock(&g_mu); return -3; }
+    if (S->have != 1 || S->count <= 0 || S->count > 64) { pthread_mutex_unlock(&g_mu); return -3; }
     FILE *in = fopen(S->path, "rb");
     S->nlock = 0; S->lock_writes = 0; S->lock_fail = 0;
     tr_rec r;
     while (in && S->nlock < TR_MAX_LOCK && fread(&r, sizeof r, 1, in) == 1) {
         uint32_t v = r.val;
-        if (mode == TR_LOCK_CURRENT) rd(r.addr, &v, 4);      /* e.g. full health right now */
+        size_t vs = S->type == TR_INT16 ? 2 : 4;
+        if (mode == TR_LOCK_CURRENT) { v = 0; rd(r.addr, &v, vs); }  /* e.g. full health right now */
         if (mode == TR_LOCK_VALUE) {
-            if (S->type == TR_INT32) { int32_t iv = (int32_t)llround(value); memcpy(&v, &iv, 4); }
+            if (S->type == TR_INT16) { uint16_t w = (uint16_t)llround(value); v = w; }
+            else if (S->type == TR_INT32) { int32_t iv = (int32_t)llround(value); memcpy(&v, &iv, 4); }
             else { float fv = (float)value; memcpy(&v, &fv, 4); }
         }
         S->lock_addr[S->nlock] = r.addr;
         S->lock_val[S->nlock] = v;
+        S->lock_size[S->nlock] = (uint8_t)vs;
         S->nlock++;
     }
     if (in) fclose(in);
@@ -416,7 +427,7 @@ int tr_lock_addr(int slot, int type, uint64_t addr, double value)
     pthread_mutex_lock(&g_mu);
     tr_slot *S = &g_slot[slot];
     S->type = type;
-    S->nlock = 1; S->lock_addr[0] = addr; S->lock_val[0] = v; S->lock_writes = 0; S->lock_fail = 0;
+    S->nlock = 1; S->lock_addr[0] = addr; S->lock_val[0] = v; S->lock_size[0] = 4; S->lock_writes = 0; S->lock_fail = 0;
     pthread_mutex_unlock(&g_mu);
     ensure_freeze();
     return 1;
@@ -495,6 +506,7 @@ static void ptr_scan(sb *b, uint64_t addr)
     free(buf);
 }
 
+void tr_report_struct(char *out, size_t n);
 char *tr_report(const char *const *names)
 {
     sb b = { 0 };
@@ -508,6 +520,9 @@ char *tr_report(const char *const *names)
     sbf(&b, "RoTr.x trainer-v1 report (v2)\nexe 0x%llx-0x%llx regions=%d mapped=%llu MB arena=%llu MB\n",
         (unsigned long long)g_exe_lo, (unsigned long long)g_exe_hi, g_nreg,
         (unsigned long long)(total >> 20), (unsigned long long)(arena >> 20));
+    pthread_mutex_unlock(&g_mu);
+    { char ln[400]; tr_report_struct(ln, sizeof ln); sbf(&b, "%s\n", ln); }
+    pthread_mutex_lock(&g_mu);
     for (int s = 0; s < TR_SLOTS; s++) {
         tr_slot *S = &g_slot[s];
         const char *nm = names && names[s] ? names[s] : "?";
@@ -516,11 +531,11 @@ char *tr_report(const char *const *names)
             continue;
         }
         sbf(&b, "\n[%d] %s type=%s results=%lld locked=%d writes=%lld fail=%d\n", s, nm,
-            S->type == TR_INT32 ? "int32" : "float", (long long)S->count, S->nlock,
+            S->type == TR_INT32 ? "int32" : S->type == TR_INT16 ? "int16" : "float", (long long)S->count, S->nlock,
             (long long)S->lock_writes, S->lock_fail);
         for (int i = 0; i < S->nlock; i++) {
             uint64_t a = S->lock_addr[i];
-            uint32_t cur = 0; rd(a, &cur, 4);
+            uint32_t cur = 0; rd(a, &cur, S->lock_size[i] ? S->lock_size[i] : 4);
             sbf(&b, "  addr 0x%llx target=%g now=%g\n", (unsigned long long)a,
                 as_double(S->type, S->lock_val[i]), as_double(S->type, cur));
             uint8_t blk[256];
@@ -545,4 +560,271 @@ char *tr_report(const char *const *names)
     pthread_mutex_unlock(&g_mu);
     if (!b.buf) return strdup("report: out of memory");
     return b.buf;
+}
+
+/* =====================================================================
+ * trainer-v3: structure-aware cheats from the owner's CE table facts.
+ *
+ * The table hooks code (useless here: guest code is AOT-compiled), but its
+ * scripts expose the data layout this build uses:
+ *   godmode  48 8B 81 A8 02 00 00 66 0F 6E 40 28   mov rax,[rcx+2A8]; movd xmm0,[rax+28]
+ *            -> owner P: [P+0x2A8] = health component H
+ *               H+0x28 int32 health, H+0x2C float health, P+0x2C4 int32 max
+ *               [[H+8]+0x20] != 0 marks the player (the script only heals then)
+ *   ammo / items: word (int16) counts at node+0x0C, node = {next, id@8, count@C}
+ *   skill points: int32 at obj+0x44
+ * The AOB bytes are looked up in the mapped exe first; offsets are read
+ * from the instructions found, so another build still works or says no.
+ * ===================================================================== */
+
+static uint64_t aob_find(const uint8_t *pat, const uint8_t *mask, size_t n)
+{
+    if (!g_exe_lo || g_exe_hi <= g_exe_lo || !n) return 0;
+    uint8_t *buf = malloc(TR_CHUNK + 64);
+    uint64_t hit = 0;
+    for (uint64_t c = g_exe_lo; c < g_exe_hi && buf && !hit; c += TR_CHUNK) {
+        size_t len = (size_t)((g_exe_hi - c) < TR_CHUNK + 64 ? (g_exe_hi - c) : TR_CHUNK + 64);
+        if (rd(c, buf, len)) continue;
+        for (size_t i = 0; i + n <= len && i < TR_CHUNK; i++) {
+            size_t k = 0;
+            while (k < n && (!mask[k] || buf[i + k] == pat[k])) k++;
+            if (k == n) { hit = c + i; break; }
+        }
+    }
+    free(buf);
+    return hit;
+}
+
+typedef struct { uint64_t p, h; int32_t max; int player; int32_t last; } tr_actor;
+static struct {
+    int32_t off_hc, off_hp, off_max, off_flagp, off_flag; /* 0x2A8 0x28 0x2C4 0x8 0x20 */
+    int ready, aob_ok;
+    tr_actor act[1024];
+    int nact, nplayer;
+    int dmg_on; float dmg_mult;
+    int god_on;
+    int64_t dmg_hits, god_writes, scans;
+    pthread_t thr; int thr_on;
+} g_hp;
+
+/* Read the godmode instruction pair from the exe to confirm the offsets. */
+int tr_struct_probe(void)
+{
+    static const uint8_t pat[] = { 0x48, 0x8B, 0x81, 0, 0, 0, 0, 0x66, 0x0F, 0x6E, 0x40, 0, 0x0F, 0x5B, 0xC0 };
+    static const uint8_t msk[] = { 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 1, 1, 1 };
+    g_hp.off_hc = 0x2A8; g_hp.off_hp = 0x28; g_hp.off_max = 0x2C4; g_hp.off_flagp = 0x8; g_hp.off_flag = 0x20;
+    uint64_t a = aob_find(pat, msk, sizeof pat);
+    if (a) {
+        uint8_t b[16];
+        if (!rd(a, b, sizeof b)) {
+            int32_t d; memcpy(&d, b + 3, 4);
+            if (d == 0x2A8) { g_hp.off_hc = d; g_hp.off_hp = b[11]; g_hp.aob_ok = 1; }
+            else g_hp.aob_ok = 2; /* same code shape, different offset: use what the exe says */
+            if (g_hp.aob_ok == 2) { g_hp.off_hc = d; g_hp.off_hp = b[11]; }
+        }
+    } else g_hp.aob_ok = 0;
+    g_hp.ready = 1;
+    return g_hp.aob_ok;
+}
+
+static int addr_in_regions(uint64_t a)
+{
+    int lo = 0, hi = g_nreg - 1;
+    while (lo <= hi) {
+        int m = (lo + hi) / 2;
+        if (a < g_reg[m].start) hi = m - 1;
+        else if (a >= g_reg[m].end) lo = m + 1;
+        else return 1;
+    }
+    return 0;
+}
+
+typedef struct { uint8_t *buf; int n; } hp_ctx;
+
+static int hp_run(uint64_t s, uint64_t e, void *vctx)
+{
+    hp_ctx *x = vctx;
+    size_t over = (size_t)(g_hp.off_max > g_hp.off_hc ? g_hp.off_max : g_hp.off_hc) + 8;
+    for (uint64_t c = s; c < e; c += TR_CHUNK) {
+        size_t n = (size_t)((e - c) < TR_CHUNK ? (e - c) : TR_CHUNK);
+        size_t want = n + over;
+        if (rd(c, x->buf, want)) { want = n; if (rd(c, x->buf, n)) continue; }
+        for (size_t i = 0; i + over <= want; i += 8) {
+            uint64_t h; int32_t mx;
+            memcpy(&mx, x->buf + i + g_hp.off_max, 4);
+            if (mx < 10 || mx > 100000) continue;
+            memcpy(&h, x->buf + i + g_hp.off_hc, 8);
+            if ((h & 7) || h < 0x10000 || h > 0x7fffffffffffull) continue;
+            if (!addr_in_regions(h)) continue;
+            uint8_t hb[0x40];
+            if (rd(h, hb, sizeof hb)) continue;
+            int32_t hp; float hf; uint64_t fp;
+            memcpy(&hp, hb + g_hp.off_hp, 4); memcpy(&hf, hb + g_hp.off_hp + 4, 4);
+            memcpy(&fp, hb + g_hp.off_flagp, 8);
+            if (hp < 0 || hp > mx || hf != (float)hp) continue;
+            if ((fp & 3) || fp < 0x10000 || fp > 0x7fffffffffffull) continue;
+            int32_t flag;
+            if (rd(fp + (uint64_t)g_hp.off_flag, &flag, 4)) continue;
+            if (x->n < (int)(sizeof g_hp.act / sizeof *g_hp.act)) {
+                tr_actor *A = &g_hp.act[x->n++];
+                A->p = c + i; A->h = h; A->max = mx; A->player = flag != 0; A->last = hp;
+            }
+        }
+    }
+    return 0;
+}
+
+/* Full structure scan; fills g_hp.act. Returns actors found (player count in *np). */
+int tr_actors_scan(int *np)
+{
+    if (!g_hp.ready) tr_struct_probe();
+    tr_regions_refresh();
+    hp_ctx x = { malloc(TR_CHUNK + 0x400), 0 };
+    for (int i = 0; i < g_nreg && x.buf; i++) for_resident(g_reg[i].start, g_reg[i].end, hp_run, &x);
+    free(x.buf);
+    /* the same component can be reached twice; keep one entry per H */
+    int n = 0, pl = 0;
+    for (int i = 0; i < x.n; i++) {
+        int dup = 0;
+        for (int j = 0; j < n && !dup; j++) dup = g_hp.act[j].h == g_hp.act[i].h;
+        if (dup) continue;
+        g_hp.act[n++] = g_hp.act[i];
+        if (g_hp.act[i].player) pl++;
+    }
+    g_hp.nact = n; g_hp.nplayer = pl; g_hp.scans++;
+    if (np) *np = pl;
+    return n;
+}
+
+static void hp_write(uint64_t h, int32_t v)
+{
+    float f = (float)v;
+    wr(h + (uint64_t)g_hp.off_hp, &v, 4);
+    wr(h + (uint64_t)g_hp.off_hp + 4, &f, 4);
+}
+
+static void *hp_main(void *arg)
+{
+    (void)arg;
+    int ticks = 0;
+    while (g_hp.god_on || g_hp.dmg_on) {
+        struct timespec ts = { 0, 50 * 1000 * 1000 };
+        nanosleep(&ts, NULL);
+        pthread_mutex_lock(&g_mu);
+        /* enemies spawn and die: rescan every ~12 s while damage is on, or
+         * when god mode has lost its player */
+        if ((g_hp.dmg_on && ++ticks >= 240) || (g_hp.god_on && g_hp.nplayer == 0 && ++ticks >= 60)) {
+            ticks = 0;
+            int pl; tr_actors_scan(&pl);
+        }
+        for (int i = 0; i < g_hp.nact; i++) {
+            tr_actor *A = &g_hp.act[i];
+            int32_t hp;
+            if (rd(A->h + (uint64_t)g_hp.off_hp, &hp, 4) || hp < 0 || hp > A->max * 4) continue;
+            if (A->player) {
+                if (g_hp.god_on && hp < A->max) { hp_write(A->h, A->max); g_hp.god_writes++; hp = A->max; }
+            } else if (g_hp.dmg_on && hp < A->last && hp > 0) {
+                int32_t lost = A->last - hp;
+                int32_t nv = A->last - (int32_t)((float)lost * g_hp.dmg_mult);
+                if (nv < 0) nv = 0;
+                hp_write(A->h, nv);
+                g_hp.dmg_hits++;
+                hp = nv;
+            }
+            A->last = hp;
+        }
+        pthread_mutex_unlock(&g_mu);
+    }
+    g_hp.thr_on = 0;
+    return NULL;
+}
+
+static void hp_thread(void)
+{
+    if (g_hp.thr_on) return;
+    g_hp.thr_on = 1;
+    if (pthread_create(&g_hp.thr, NULL, hp_main, NULL) == 0) pthread_detach(g_hp.thr);
+    else g_hp.thr_on = 0;
+}
+
+/* returns players found (0 = Lara not found), -1 when the exe code differs */
+int tr_god(int on)
+{
+    pthread_mutex_lock(&g_mu);
+    if (!on) { g_hp.god_on = 0; pthread_mutex_unlock(&g_mu); return 0; }
+    int ok = tr_struct_probe();
+    int pl = 0;
+    tr_actors_scan(&pl);
+    g_hp.god_on = 1;
+    pthread_mutex_unlock(&g_mu);
+    hp_thread();
+    return ok == 0 ? -1 : pl;
+}
+
+int tr_damage(int on, float mult)
+{
+    pthread_mutex_lock(&g_mu);
+    if (!on) { g_hp.dmg_on = 0; pthread_mutex_unlock(&g_mu); return 0; }
+    int ok = tr_struct_probe();
+    int pl = 0;
+    int n = tr_actors_scan(&pl);
+    g_hp.dmg_mult = mult < 1.5f ? 1.5f : mult;
+    g_hp.dmg_on = 1;
+    pthread_mutex_unlock(&g_mu);
+    hp_thread();
+    return ok == 0 ? -1 : n - pl;
+}
+
+/* {god on, dmg on, actors, players, god writes, damage hits, scans, aob} */
+void tr_hp_status(int64_t out[8])
+{
+    pthread_mutex_lock(&g_mu);
+    out[0] = g_hp.god_on; out[1] = g_hp.dmg_on; out[2] = g_hp.nact; out[3] = g_hp.nplayer;
+    out[4] = g_hp.god_writes; out[5] = g_hp.dmg_hits; out[6] = g_hp.scans; out[7] = g_hp.aob_ok;
+    pthread_mutex_unlock(&g_mu);
+}
+
+/* Items: after one count word is locked, walk its list (node = addr-0xC,
+ * next at +0) and lock every plausible count to `value`. */
+int tr_items_walk(int slot, int value)
+{
+    if (slot < 0 || slot >= TR_SLOTS) return -1;
+    pthread_mutex_lock(&g_mu);
+    tr_slot *S = &g_slot[slot];
+    int base = S->nlock;
+    uint64_t seeds[64]; int ns = 0;
+    for (int i = 0; i < base && ns < 64; i++) seeds[ns++] = S->lock_addr[i];
+    for (int si = 0; si < ns; si++) {
+        uint64_t node = seeds[si] - 0x0C;
+        for (int hop = 0; hop < 400 && S->nlock < TR_MAX_LOCK; hop++) {
+            uint8_t nb[16];
+            if (rd(node, nb, sizeof nb)) break;
+            uint64_t next; uint16_t cnt; uint32_t id;
+            memcpy(&next, nb, 8); memcpy(&id, nb + 8, 4); memcpy(&cnt, nb + 12, 2);
+            uint64_t ca = node + 0x0C;
+            int seen = 0;
+            for (int k = 0; k < S->nlock && !seen; k++) seen = S->lock_addr[k] == ca;
+            if (!seen && id != 0 && cnt <= 9999) {
+                S->lock_addr[S->nlock] = ca;
+                S->lock_val[S->nlock] = (uint16_t)value;
+                S->lock_size[S->nlock] = 2;
+                S->nlock++;
+            }
+            if (!next || (next & 7) || next == node) break;
+            node = next;
+        }
+    }
+    int added = S->nlock - base;
+    pthread_mutex_unlock(&g_mu);
+    if (S->nlock) ensure_freeze();
+    return added;
+}
+
+void tr_report_struct(char *out, size_t n)
+{
+    int64_t st[8]; tr_hp_status(st);
+    snprintf(out, n, "struct: aob=%s hc=+0x%x hp=+0x%x max=+0x%x actors=%lld players=%lld god=%lld/%lld dmg=%lld/%lld scans=%lld",
+             st[7] == 1 ? "match" : st[7] == 2 ? "match-new-offset" : "NOT FOUND", g_hp.off_hc, g_hp.off_hp, g_hp.off_max,
+             (long long)st[2], (long long)st[3], (long long)st[0], (long long)st[4], (long long)st[1], (long long)st[5],
+             (long long)st[6]);
 }
