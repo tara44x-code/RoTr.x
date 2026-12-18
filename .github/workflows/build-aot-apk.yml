@@ -1,0 +1,276 @@
+# AOT-only boot APK. Builder image built once -> GHCR, reused every run
+# (rebuilt only when docker/Dockerfile changes). Caches restore/save even
+# on failed builds (if: always(), per-run unique keys) so the next run
+# resumes incrementally instead of starting from zero.
+name: Build RoTr.x APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  packages: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Audit clean tree (zero game files)
+        run: python3 tools/audit_clean_tree.py
+      # ---- Builder image from GHCR (built once, reused) ----
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check builder image in GHCR
+        id: builder
+        env:
+          DF_HASH: ${{ hashFiles('docker/Dockerfile') }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/rotrx-builder"
+          TAG="df-${DF_HASH:0:16}"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if docker manifest inspect "$IMAGE:$TAG" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Builder image $IMAGE:$TAG already in GHCR — reusing, no rebuild."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Builder image $IMAGE:$TAG not in GHCR — building once."
+          fi
+      - name: Set up Docker Buildx
+        if: steps.builder.outputs.exists != 'true'
+        uses: docker/setup-buildx-action@v3
+      - name: Build + push builder image to GHCR (Dockerfile changed only)
+        if: steps.builder.outputs.exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: docker
+          file: docker/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.builder.outputs.image }}:${{ steps.builder.outputs.tag }}
+            ${{ steps.builder.outputs.image }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Pull builder image from GHCR
+        run: |
+          docker pull "${{ steps.builder.outputs.image }}:${{ steps.builder.outputs.tag }}"
+          docker tag "${{ steps.builder.outputs.image }}:${{ steps.builder.outputs.tag }}" rottrrecomp-build:1
+      # ---- Restore caches ----
+      - name: Restore third-party deps cache
+        id: cache-deps
+        uses: actions/cache/restore@v4
+        with:
+          path: third_party
+          key: deps-${{ hashFiles('tools/fetch_deps.sh') }}
+          restore-keys: |
+            deps-
+      - name: Restore Cargo cache (registry + jit/target)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            work/cargo/registry
+            work/cargo/git
+            jit/target
+          key: cargo-${{ hashFiles('jit/Cargo.lock', 'docker/Dockerfile') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            cargo-${{ hashFiles('jit/Cargo.lock', 'docker/Dockerfile') }}-
+            cargo-
+      # ccache only (content-addressed, always correct), not Ninja build dir.
+      - name: Restore native cache (ccache)
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci-cache/ccache
+          key: native-${{ hashFiles('docker/Dockerfile', 'android/native/CMakeLists.txt', 'gfx/dxvk/CMakeLists.txt') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            native-${{ hashFiles('docker/Dockerfile', 'android/native/CMakeLists.txt', 'gfx/dxvk/CMakeLists.txt') }}-
+            native-
+      - name: Restore Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .ci-cache/gradle/caches
+            .ci-cache/gradle/wrapper
+            android/.gradle
+          key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties') }}-
+            gradle-
+      - name: Prepare cache dirs + restore source mtimes from git
+        run: |
+          mkdir -p .ci-cache/ccache .ci-cache/gradle/caches .ci-cache/gradle/wrapper \
+                   work/cargo/registry work/cargo/git jit/target third_party android/.gradle
+          python3 - <<'PY'
+          import os, subprocess
+          out = subprocess.run(["git","log","--format=%ct","--name-only","--diff-filter=AMR"],
+              capture_output=True, text=True, check=True).stdout
+          seen, ts = {}, None
+          for line in out.splitlines():
+              line = line.strip()
+              if not line: continue
+              if line.isdigit(): ts = int(line)
+              elif ts is not None and line not in seen: seen[line] = ts
+          for path, t in seen.items():
+              if os.path.isfile(path): os.utime(path, (t, t))
+          PY
+      # Stable signing (SOTTR pattern): persistent keystore from repo
+      # secrets so every APK installs in-place over the previous build
+      # without wiping imported game data. Fail loudly, never ephemeral.
+      # RoTr.x: stable key committed in the repo (android/rotrx-release.p12),
+      # so every build installs over the previous one without wiping game data.
+      - name: Restore stable signing keystore
+        run: |
+          mkdir -p work
+          cp android/rotrx-release.p12 work/release.keystore
+          test -s work/release.keystore
+          echo "Stable signing keystore restored ($(stat -c%s work/release.keystore) bytes)."
+      - name: Build AOT-only APK
+        env:
+          ROTTR_KEYSTORE_PASSWORD: rotrx2026
+          ROTTR_KEY_PASSWORD: rotrx2026
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w \
+            -e ROTTR_VERSION_CODE=$((1000 + ${{ github.run_number }})) \
+            -e ROTTR_KEYSTORE=/w/work/release.keystore \
+            -e ROTTR_KEYSTORE_TYPE=PKCS12 \
+            -e ROTTR_KEY_ALIAS=rottrrecomp \
+            -e ROTTR_KEYSTORE_PASSWORD \
+            -e ROTTR_KEY_PASSWORD \
+            -e CCACHE_DIR=/w/.ci-cache/ccache -e GRADLE_USER_HOME=/w/.ci-cache/gradle \
+            -e CARGO_HOME=/w/work/cargo \
+            rottrrecomp-build:1 sh tools/build.sh --aot-only
+      - name: Verify artifact (AOT marker, ice launcher, no game files)
+        run: |
+          ls -lh out/
+          APK="$(ls out/*.apk | head -n1)"
+          test -n "$APK" && test -s "$APK"
+          unzip -l "$APK" > /tmp/apk-list.txt
+          grep -E "libmain.so|libdxvk" /tmp/apk-list.txt | head
+          strings android/app/src/main/jniLibs/arm64-v8a/libmain.so > /tmp/libmain.strings
+          unzip -p "$APK" 'classes*.dex' | strings > /tmp/dex.strings
+          grep -m2 "aot.*precompile\|AOT-only" /tmp/libmain.strings
+          grep -m1 -F "logical-function+leaf+jump-table+EH+data-ptr harvest closure" /tmp/libmain.strings
+          grep -m1 -F "auto-Enter OFF (no profile/game pulses" /tmp/libmain.strings
+          ! grep -q -F "profile dialog YES" /tmp/libmain.strings
+          grep -m1 -F 'ice-launcher-v2 pad-nav=1 aot-cache-clear=1' /tmp/dex.strings
+          grep -m1 -F 'native-touch-v2 always-on=1 ice-hud=1 ice-popup=1 ice-tap=1 states=nav,game,weapon,aim' /tmp/dex.strings
+          grep -m1 -F 'native-touch-v2 always-on=1 touch pad active' /tmp/libmain.strings
+          grep -q -F 'assets/audio/ice_tap.wav' /tmp/apk-list.txt
+          ! grep -q -F 'hideForGamepad' /tmp/dex.strings
+          ! grep -q -F 'Touch ✕' /tmp/dex.strings
+          ! grep -q -F "remake-menu-v1" /tmp/dex.strings
+          grep -m1 -F "core-only-v1" /tmp/libmain.strings
+          grep -m1 -F "fix=fix-v1" /tmp/libmain.strings
+          grep -m1 -F '[dxgi] %s actual' /tmp/libmain.strings
+          grep -m1 -F '[wait] fix-v1 NULL-handle' /tmp/libmain.strings
+          grep -m1 -F "FROZEN in game" /tmp/libmain.strings
+          grep -m1 -F 'remote-storage-snapshot-v1' /tmp/libmain.strings
+          grep -m1 -F 'saves=private-v1' /tmp/libmain.strings
+          grep -m1 -F 'saves=private-v1' /tmp/dex.strings
+          grep -m1 -F '[perf] perf-v1' /tmp/libmain.strings
+          grep -m1 -F '[gfxreg] snapshot' /tmp/libmain.strings
+          grep -m1 -F 'touch-editor-v1 custom=' /tmp/dex.strings
+          grep -m1 -F 'rumble-v3 heavy-only threshold=128 vibrator=' /tmp/libmain.strings
+          grep -m1 -F '[cpu] cpu-perf-v3 fast-hle=time+critsec+srw-try/release+memcpy' /tmp/libmain.strings
+          grep -m1 -F 'cpu-perf-v2 caps=c' /tmp/libmain.strings
+          grep -m1 -F '[hle-top] cpu-perf-v3' /tmp/libmain.strings
+          grep -m1 -F 'gfx-perf-v2 tbdr-opt' /tmp/libmain.strings
+          grep -m1 -F 'cutscene-stretch-v2 armed' /tmp/libmain.strings
+          grep -m1 -F 'driver-cache-v1 mode=' /tmp/dex.strings
+          grep -m1 -F 'touch-gamepad-hide-v1 decision reason=' /tmp/dex.strings
+          grep -m1 -F 'uinput-xiaomi-kept=1' /tmp/dex.strings
+          grep -m1 -F 'hw-pad-xinput-only-v1 bit=' /tmp/libmain.strings
+          ! grep -q -F 'hw pad->key' /tmp/libmain.strings
+          grep -m1 -F 'heavy-only threshold=128' /tmp/dex.strings
+          grep -m1 -F "host std fd kept" /tmp/libmain.strings
+          ! grep -q -F "ZeroFG x" /tmp/libmain.strings
+          ! grep -q -F "ROTTR_ZEROFG" /tmp/libmain.strings
+          grep -m1 -F "core=core-only-v1 load=load-v1 hang=hang-v2" /tmp/dex.strings
+          grep -E "ic_launcher" /tmp/apk-list.txt | head
+          # AGP shortens res/ paths in the APK, so the drawable name lives
+          # in resources.arsc (UTF-8 or UTF-16 string pool), not the listing.
+          APK="$APK" python3 -c "import os,sys,zipfile; d=zipfile.ZipFile(os.environ['APK']).read('resources.arsc'); sys.exit(0 if (b'launcher_title' in d or 'launcher_title'.encode('utf-16-le') in d) else 1)"
+          echo "launcher_title resource present"
+          grep -Eiq '\.(exe|tiger|dat)$' /tmp/apk-list.txt && echo "WARNING forbidden entries above" || echo "no exe/tiger/dat entries"
+          ICE_COUNT="$(grep -c 'assets/ice/.*\.png' /tmp/apk-list.txt)"
+          echo "ice sprites in APK: $ICE_COUNT"
+          test "$ICE_COUNT" -eq 78
+          for f in assets/ice/panel.png assets/ice/row_normal.png assets/ice/row_focused.png assets/ice/lbl_start.png assets/ice/hdr_graphics.png assets/ice/hdr_controls.png assets/ice/hdr_options.png assets/fonts/NotoSans-Medium.ttf assets/fonts/NotoSans-SemiBold.ttf; do
+            grep -q -F "$f" /tmp/apk-list.txt || { echo "::error::missing from APK: $f"; exit 1; }
+          done
+          ! grep -qi "rajdhani" /tmp/apk-list.txt
+          grep -m1 -F 'launcher-font=teko-600' /tmp/dex.strings
+          grep -m1 -F 'prompt-badges=1' /tmp/dex.strings
+          for f in assets/fonts/Teko-wght.ttf assets/fonts/Teko-OFL.txt; do
+            grep -q -F "$f" /tmp/apk-list.txt || { echo "::error::missing from APK: $f"; exit 1; }
+          done
+          ! grep -qi "motioncontrol" /tmp/apk-list.txt
+          ! grep -qi "motion control" /tmp/dex.strings
+          ! grep -Eiq '\.(exe|tiger|dat)$' /tmp/apk-list.txt
+          # out/ is root-owned (Docker build), so write the sums with sudo.
+          sudo sh -c 'cd out && sha256sum *.apk > SHA256SUMS'
+          cat out/SHA256SUMS
+      # ---- Save caches even if the build failed ----
+      - name: Fix cache ownership for save
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" .ci-cache work jit/target third_party android/.gradle 2>/dev/null || true
+      - name: Save third-party deps cache
+        if: always() && steps.cache-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: third_party
+          key: deps-${{ hashFiles('tools/fetch_deps.sh') }}
+      - name: Save Cargo cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            work/cargo/registry
+            work/cargo/git
+            jit/target
+          key: cargo-${{ hashFiles('jit/Cargo.lock', 'docker/Dockerfile') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Save native cache (ccache)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-cache/ccache
+          key: native-${{ hashFiles('docker/Dockerfile', 'android/native/CMakeLists.txt', 'gfx/dxvk/CMakeLists.txt') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Save Gradle cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .ci-cache/gradle/caches
+            .ci-cache/gradle/wrapper
+            android/.gradle
+          key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Publish release (tag latest)
+        if: success() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          APK="$(ls out/*.apk | head -n1)"
+          sudo cp "$APK" /tmp/RoTr.x.apk
+          sudo chown "$(id -u)" /tmp/RoTr.x.apk
+          VN=$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts)
+          VC=$((1000 + ${{ github.run_number }}))
+          (cd /tmp && sha256sum RoTr.x.apk > RoTr.x.apk.sha256)
+          SHA=$(cut -d' ' -f1 /tmp/RoTr.x.apk.sha256)
+          printf '{"versionName":"%s","versionCode":%s,"sha256":"%s","commit":"%s"}\n' "$VN" "$VC" "$SHA" "$GITHUB_SHA" > /tmp/version.json
+          cat /tmp/version.json
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create latest /tmp/RoTr.x.apk /tmp/RoTr.x.apk.sha256 /tmp/version.json \
+            --title "RoTr.x $VN" --notes "Build $VC from $GITHUB_SHA" --target "$GITHUB_SHA" --latest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rotrx-apk
+          path: |
+            out/*.apk
+            out/SHA256SUMS
