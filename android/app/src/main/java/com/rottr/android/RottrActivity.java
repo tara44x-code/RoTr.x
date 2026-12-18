@@ -329,6 +329,7 @@ public class RottrActivity extends SDLActivity {
     static native int nativeHooksFound();
     static native long[] nativeHookStatus(int id);
     static native void nativeSetTimeScale(float scale);
+    static native String nativeSitesReport();
     // ct-v1
     static native int nativeCtCount();
     static native String nativeCtName(int i);
@@ -790,6 +791,9 @@ public class RottrActivity extends SDLActivity {
         /* ct-v1: imported Cheat Engine table, read by rotrx_hooks_setup before the AOT */
         java.io.File ctf = Launcher.ctFile(this);
         nativeSetenv("ROTRX_CT_PATH", ctf.exists() ? ctf.getAbsolutePath() : "");
+        /* discover-v1: learned damage sites + one-time discovery switch */
+        nativeSetenv("ROTRX_SITES_PATH", new java.io.File(getFilesDir(), "rotrx_sites.txt").getAbsolutePath());
+        nativeSetenv("ROTRX_DISCOVER", prefs.getBoolean(Launcher.PREF_DISCOVER, false) ? "1" : "0");
         nativeSetenv("W64_FPS_CAP", String.valueOf(fpsCap));
         /* winfg-v1: always set, on or off, so a stale env can never
          * enable FG; native reads it lazily at the first Vulkan call. */

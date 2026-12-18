@@ -9,3 +9,4 @@ void rotrx_hooks_setup(uint64_t base, size_t size);
 void rotrx_hook_enable(int id, int on, float param);
 int rotrx_hooks_found(void);
 void rotrx_hook_status(int id, long long out[3]);
+int rotrx_sites_report(char *out, size_t n);

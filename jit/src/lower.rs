@@ -969,6 +969,28 @@ pub(crate) fn mf_xmm() -> MachMemFlags {
 }
 
 /// Map an iced-x86 GPR to `(reg_index 0..16, width_bytes 1|2|4|8, is_high_byte)`.
+/// RoTr.x discover-v1: is `ins` a 32-bit store to [base + 0x28] (no index)?
+fn discover_tag(ins: &Instruction, pc: u64) -> Option<u64> {
+    if pc >= (1u64 << 48) { return None; }
+    if ins.op_count() != 2 || ins.op0_kind() != OpKind::Memory || ins.op1_kind() != OpKind::Register { return None; }
+    if ins.memory_index() != Register::None || ins.memory_displacement64() != 0x28 { return None; }
+    let (bi, bsz, _) = gpr_info(ins.memory_base())?;
+    if bsz != 8 || bi == 4 { return None; }
+    let src = ins.op1_register();
+    match ins.mnemonic() {
+        Mnemonic::Mov => {
+            let (si, ssz, hi) = gpr_info(src)?;
+            if ssz != 4 || hi { return None; }
+            Some((1u64 << 63) | ((bi as u64) << 56) | ((si as u64) << 52) | pc)
+        }
+        Mnemonic::Movd => {
+            let xi = xmm_index(src)?;
+            Some((1u64 << 63) | (1u64 << 62) | ((bi as u64) << 56) | ((xi as u64) << 52) | pc)
+        }
+        _ => None,
+    }
+}
+
 fn gpr_info(reg: Register) -> Option<(usize, u32, bool)> {
     use Register::*;
     Some(match reg {
@@ -2236,6 +2258,16 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             let pc_v = self.b.ins().iconst(types::I64, pc as i64);
             self.b.ins().call_indirect(self.sig_tail_guest, fn_addr, &[self.cpu, pc_v]);
             self.load_state_from_cpu();
+        } else if crate::discover_on() {
+            // RoTr.x discover-v1: tagged hook on 32-bit stores to [base+28h].
+            // tag = 1<<63 | xmm<<62 | base<<56 | src<<52 | pc
+            if let Some(tag) = discover_tag(ins, pc) {
+                self.flush_state_to_cpu();
+                let fn_addr = self.helper_ptr(HelperId::Hook);
+                let t_v = self.b.ins().iconst(types::I64, tag as i64);
+                self.b.ins().call_indirect(self.sig_tail_guest, fn_addr, &[self.cpu, t_v]);
+                self.load_state_from_cpu();
+            }
         }
 
         let m = ins.mnemonic();

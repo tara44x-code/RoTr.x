@@ -190,6 +190,9 @@
     <string name="label_ct_import">📜 استيراد جدول CT</string>
     <string name="ct_imported">انحفظ الجدول (%1$d سكربت). يبين بالترينر من التشغيل الجاي، وأول تشغيل يحضّر الكود من جديد.</string>
     <string name="ct_import_failed">ما انقرا الجدول: %1$s</string>
+    <string name="label_discover">🔬 وضع الاكتشاف (الدم والدمج)</string>
+    <string name="discover_on">شغّال: بالتشغيل الجاي (يحضّر الكود مرة) شغّل ❤️ و💥 بالترينر وانضرب كم ضربة. بعدها طفّيه حتى يرجع الأداء.</string>
+    <string name="discover_off">طافي. الأماكن اللي انلكت محفوظة وتشتغل وحدها.</string>
     <string name="label_licenses">التراخيص</string>
     <string name="upd_checking">دا أدوّر على تحديث…</string>
     <string name="upd_none">عندك آخر نسخة (%1$s).</string>

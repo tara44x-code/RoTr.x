@@ -109,7 +109,7 @@ public class Launcher extends Activity {
     private View[] catPages;
     private int openCat = -1;
     private ProgressBar bar;
-    private IceRow play, graphicsBtn, controlsBtn, exitBtn, optionsBtn, repoBtn, licBtn, autoTuneBtn, ctBtn;
+    private IceRow play, graphicsBtn, controlsBtn, exitBtn, optionsBtn, repoBtn, licBtn, autoTuneBtn, ctBtn, discoverBtn;
     private IceRow importBtn, packBtn;
     private Button cancelBtn;
     // ice-launcher-v1 (was modern-launcher-v1): this screen is both the
@@ -280,6 +280,7 @@ public class Launcher extends Activity {
 
     // ---- RoTr.x autotune-v1: settings picked from the device's SoC + RAM ----
     static final String PREF_AUTOTUNED = "rotrx_autotuned_v1";
+    static final String PREF_DISCOVER = "rotrx_discover_v1"; // discover-v1: watch health stores (one-time, slower)
     static final String PREF_AUTOTUNED2 = "rotrx_autotuned_v3"; // perf-v1: re-tune once after the 11-22 FPS report
     /** {tier name, res mode, preset, fps, aa, upscale} */
     String[] recommendedGfx() {
@@ -2060,6 +2061,18 @@ public class Launcher extends Activity {
         setupRow(ctBtn, "ic_download", null, R.string.label_ct_import, MODE_RIGHT);
         ctBtn.valueText = ctFile(this).exists() ? "✓" : "";
         addFeature(pageOptions, ctBtn, 100, 10);
+        discoverBtn = featureButton(R.string.label_discover, v -> {
+            SharedPreferences dp = getSharedPreferences(PREFS, MODE_PRIVATE);
+            boolean on = !dp.getBoolean(PREF_DISCOVER, false);
+            dp.edit().putBoolean(PREF_DISCOVER, on).apply();
+            discoverBtn.valueSprite = on ? "toggle_on" : "toggle_off";
+            discoverBtn.invalidate();
+            showStatus(getString(on ? R.string.discover_on : R.string.discover_off));
+            android.util.Log.i("ROTTR", "rotrx discover-v1 pref=" + on);
+        });
+        setupRow(discoverBtn, "ic_gauge", null, R.string.label_discover, MODE_TOGGLE);
+        discoverBtn.valueSprite = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_DISCOVER, false) ? "toggle_on" : "toggle_off";
+        addFeature(pageOptions, discoverBtn, 100, 10);
         licBtn = featureButton(R.string.label_licenses, v -> showLicenses());
         setupRow(licBtn, "ic_info", "lbl_about", R.string.label_licenses, MODE_ARROW);
         addFeature(pageOptions, licBtn, 100, 10);
@@ -2095,6 +2108,7 @@ public class Launcher extends Activity {
         optionRows.add(exportLogBtn);
         optionRows.add(copyLogBtn);
         optionRows.add(ctBtn);
+        optionRows.add(discoverBtn);
         optionRows.add(repoBtn);
         optionRows.add(licBtn);
         pageButtons.add(optionRows);

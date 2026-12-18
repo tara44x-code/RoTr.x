@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "rotrx_hooks.h"
+#include <stdint.h>
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
@@ -16,6 +17,8 @@ int32_t w64_jit_set_hooks(const uint64_t *pcs, size_t n, void *cb)
     g_n = n; memcpy(g_pcs, pcs, n * 8); g_cb = (void (*)(void *, uint64_t))cb;
     return (int32_t)n;
 }
+static int g_discover;
+void w64_jit_set_discover(int32_t on) { g_discover = on; }
 void w64_log_always(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); printf("\n"); }
 
 static uint8_t *place(uint8_t *img, size_t off, const uint8_t *p, size_t n) { memcpy(img + off, p, n); return img + off; }
@@ -33,7 +36,11 @@ int main(void)
     place(img, 0x3000, items, sizeof items);
     place(img, 0x4000, skill, sizeof skill);   /* reload pattern left out on purpose */
     uint64_t base = (uint64_t)(uintptr_t)img;
+    remove("/tmp/rotrx_sites_test.txt");
+    setenv("ROTRX_SITES_PATH", "/tmp/rotrx_sites_test.txt", 1);
+    setenv("ROTRX_DISCOVER", "1", 1);
     rotrx_hooks_setup(base, sizeof img);
+    CHECK(g_discover == 1);
     CHECK(g_cb && g_n == 4);
     int f = rotrx_hooks_found();
     CHECK((f & (1 << HK_GOD)) && (f & (1 << HK_AMMO)) && (f & (1 << HK_ITEMS)) && (f & (1 << HK_SKILL)) && !(f & (1 << HK_RELOAD)) && (f & (1 << HK_DAMAGE)));
@@ -88,6 +95,47 @@ int main(void)
     v = 2; memcpy(sk + 0x44, &v, 4); cpu[0] = (uint64_t)(uintptr_t)sk;
     rotrx_hook_enable(HK_SKILL, 1, 0);
     g_cb(cpu, pc_skill); memcpy(&v, sk + 0x44, 4); printf("skill=%d\n", v); CHECK(v == 99);
+
+    /* ---- discover-v1: learn the damage store from Lara's hit ---- */
+    {
+        uint64_t store_pc = base + 0x6000;
+        /* tag: mov [rbx+28h], esi  -> base=3 (rbx), src=6 (esi) */
+        uint64_t tag = (1ull << 63) | (3ull << 56) | (6ull << 52) | store_pc;
+        rotrx_hook_enable(HK_GOD, 1, 0);
+        rotrx_hook_enable(HK_DAMAGE, 1, 5.0f);
+        v = 120; memcpy(lhc + 0x28, &v, 4);
+        cpu[1] = (uint64_t)(uintptr_t)lara; g_cb(cpu, pc_god);           /* god site learns Lara's component */
+        uint64_t unrelated[8] = {0}; int32_t uv = 50; memcpy((uint8_t *)unrelated + 0x28, &uv, 4);
+        cpu[3] = (uint64_t)(uintptr_t)unrelated; cpu[6] = 40; g_cb(cpu, tag);   /* other struct: ignored */
+        CHECK(cpu[6] == 40);
+        cpu[3] = (uint64_t)(uintptr_t)lhc; cpu[6] = 70;                  /* bear hit: 120 -> 70 */
+        g_cb(cpu, tag);
+        printf("discover: store value after hook=%llu (old 120)\n", (unsigned long long)cpu[6]);
+        CHECK(cpu[6] == 120);                                              /* the hit never lands */
+        static uint8_t ehc2[0x40], ex2[0x40];
+        q = (uint64_t)(uintptr_t)ex2; memcpy(ehc2 + 8, &q, 8); v = 0; memcpy(ex2 + 0x20, &v, 4);
+        v = 400; memcpy(ehc2 + 0x28, &v, 4);
+        cpu[3] = (uint64_t)(uintptr_t)ehc2; cpu[6] = 380;                /* arrow: 400 -> 380 */
+        g_cb(cpu, tag);
+        printf("discover: enemy store value=%llu (x5 of 20 = 300)\n", (unsigned long long)cpu[6]);
+        CHECK(cpu[6] == 300);
+        char rep[1024]; rotrx_sites_report(rep, sizeof rep); printf("%s\n", rep);
+        FILE *sf = fopen("/tmp/rotrx_sites_test.txt", "r");
+        CHECK(sf != NULL);
+        unsigned long long spc; int b, sr, x;
+        CHECK(fscanf(sf, "%llx %d %d %d", &spc, &b, &sr, &x) == 4 && spc == store_pc && b == 3 && sr == 6 && x == 0);
+        fclose(sf);
+        /* next boot without discovery: the learned site is a plain hook */
+        setenv("ROTRX_DISCOVER", "0", 1);
+        rotrx_hooks_setup(base, sizeof img);
+        CHECK(g_discover == 0);
+        int has_site = 0;
+        for (size_t i = 0; i < g_n; i++) has_site |= g_pcs[i] == store_pc;
+        CHECK(has_site);
+        cpu[3] = (uint64_t)(uintptr_t)lhc; cpu[6] = 10;
+        g_cb(cpu, store_pc);
+        CHECK(cpu[6] == 120);                                              /* still blocked via plain pc */
+    }
 
     cpu[0] = 0; g_cb(cpu, pc_items);                         /* null object: no crash */
     g_cb(cpu, base + 0x5555);                                /* unknown pc: ignored */

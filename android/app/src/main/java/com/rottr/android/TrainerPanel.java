@@ -495,6 +495,7 @@ final class TrainerPanel extends FrameLayout {
                     hk.append("\n  ").append(hn[id]).append(" found=").append(h[0]).append(" hits=").append(h[1]).append(" writes=").append(h[2]);
                 }
             } catch (Throwable t) { hk.append(" error ").append(t); }
+            try { hk.append("\n").append(RottrActivity.nativeSitesReport()); } catch (Throwable t) { hk.append("\nsites error ").append(t); }
             try {
                 int cn = RottrActivity.nativeCtCount();
                 hk.append("\nct-v1 scripts=").append(cn);

@@ -322,6 +322,8 @@ jobs:
           grep -m1 -F 'rotrx autotune-v1' /tmp/dex.strings
           grep -m1 -F 'rotrx trainer-v1 ready' /tmp/dex.strings
           grep -m1 -F 'rotrx hooks-v1 on id=' /tmp/dex.strings
+          grep -m1 -F 'rotrx discover-v1 pref=' /tmp/dex.strings
+          grep -m1 -F 'discover-v1 health store site' /tmp/libmain.strings
           grep -m1 -F 'rotrx ct-v1 imported scripts=' /tmp/dex.strings
           grep -m1 -F 'rotrx ct-v1 on ' /tmp/dex.strings
           grep -m1 -F 'ct-v1 table %s' /tmp/libmain.strings

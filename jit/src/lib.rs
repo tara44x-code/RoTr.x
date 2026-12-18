@@ -239,6 +239,19 @@ pub unsafe extern "C" fn w64_jit_set_eh_hook(eh_call_fn: *mut c_void) {
 /// part of the disk-cache key so hooked and unhooked code never mix.
 static HOOK_PCS: std::sync::RwLock<Vec<u64>> = std::sync::RwLock::new(Vec::new());
 
+/// RoTr.x discover-v1: when on, every `mov [reg+28h], r32` / `movd [reg+28h], xmm`
+/// also gets a hook (tagged argument, see lower.rs) so the trainer can find the
+/// instruction that writes the player's health. Part of the cache key.
+static DISCOVER: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn discover_on() -> bool { DISCOVER.load(Ordering::Relaxed) }
+
+#[no_mangle]
+pub extern "C" fn w64_jit_set_discover(on: i32) {
+    DISCOVER.store(on != 0, Ordering::Relaxed);
+    rlog!("[aot] discover-v1 {}", if on != 0 { "ON" } else { "off" });
+}
+
 pub(crate) fn is_hook_pc(pc: u64) -> bool {
     match HOOK_PCS.read() {
         Ok(v) => !v.is_empty() && v.binary_search(&pc).is_ok(),
@@ -259,6 +272,11 @@ pub unsafe extern "C" fn w64_jit_set_hooks(pcs: *const u64, n: usize, cb: *mut c
 }
 
 fn hooks_cache_tag() -> String {
+    let d = if discover_on() { "d1" } else { "" };
+    format!("{}{}", hooks_pcs_tag(), d)
+}
+
+fn hooks_pcs_tag() -> String {
     match HOOK_PCS.read() {
         Ok(v) if !v.is_empty() => {
             let mut bytes = Vec::with_capacity(v.len() * 8);

@@ -2421,8 +2421,11 @@ static uint64_t filetime_now(void)
 /* 10 MHz ticks since process start, offset by one hour like a freshly booted PC */
 uint64_t w64_qpc(void)
 {
+    /* speed-v2: every caller of w64_qpc is guest-facing (QueryPerformanceCounter,
+     * the HF_QPC fast path, msvcp _Query_perf_counter), so the game clock
+     * scale lives here; v1 scaled only the import and missed the fast path. */
     static uint64_t t0;
-    uint64_t n = w64_now_ns();
+    uint64_t n = w64_guest_ns();
     if (!t0) t0 = n;
     return (n - t0) / 100 + 36000000000ull;
 }
@@ -2454,14 +2457,7 @@ uint64_t w64_guest_ns(void)
     pthread_mutex_unlock(&g_ts_mu);
     return g;
 }
-static uint64_t guest_qpc(void)
-{
-    static uint64_t t0;
-    uint64_t n = w64_guest_ns();
-    if (!t0) t0 = n;
-    return (n - t0) / 100 + 36000000000ull;
-}
-static void QueryPerformanceCounter_(CPU *c) { wr64(A(0), guest_qpc()); RET(1); }
+static void QueryPerformanceCounter_(CPU *c) { wr64(A(0), w64_qpc()); RET(1); }
 static void QueryPerformanceFrequency_(CPU *c) { wr64(A(0), 10000000ull); RET(1); }
 static void GetTickCount_(CPU *c) { RET((uint32_t)(w64_guest_ns() / 1000000ull)); }
 static void GetSystemTimeAsFileTime_(CPU *c) { wr64(A(0), filetime_now()); RETV(); }

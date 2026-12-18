@@ -22,8 +22,10 @@
 #include "rotrx_hooks.h"
 #include "rotrx_ct.h"
 #include <stdlib.h>
+#include <stdio.h>
 
 extern int32_t w64_jit_set_hooks(const uint64_t *pcs, size_t n, void *cb);
+extern void w64_jit_set_discover(int32_t on);
 extern void w64_log_always(const char *fmt, ...);
 
 typedef struct { const char *name; uint8_t pat[24]; uint8_t len; uint8_t at; } hk_site;
@@ -50,6 +52,103 @@ enum { RAX = 0, RCX = 1, RBX = 3, RDI = 7, R8 = 8 };
 
 static inline int ok_ptr(uint64_t p) { return p >= 0x10000 && p < 0x800000000000ull && !(p & 3); }
 
+/* ---- discover-v1: health-store sites ----
+ * In discovery mode every `mov [base+28h], r32` / `movd [base+28h], xmm` calls
+ * us with a tagged argument. A store that LOWERS Lara's health (her component
+ * is learned at the god site) is the game's damage write: it is remembered
+ * (file + list) and from then on, before that store runs, the value register
+ * is changed: Lara keeps her old health (god), other health components take
+ * the loss x damage multiplier. Changing the source register is what makes the
+ * game's own store write our value (state is reloaded after the hook). */
+static _Atomic uint64_t g_lara_h;
+typedef struct { uint64_t pc; uint8_t base, src, xmm; atomic_llong hits, blocked, boosted; } hk_dsite;
+#define MAX_DSITES 32
+static hk_dsite g_ds[MAX_DSITES];
+static atomic_int g_nds;
+static atomic_llong g_watch_hits;
+static char g_sites_path[512];
+
+static hk_dsite *dsite_find(uint64_t pc)
+{
+    int n = atomic_load(&g_nds);
+    for (int i = 0; i < n; i++) if (g_ds[i].pc == pc) return &g_ds[i];
+    return NULL;
+}
+
+static hk_dsite *dsite_add(uint64_t pc, int base, int src, int xmm, int persist)
+{
+    hk_dsite *d = dsite_find(pc);
+    if (d) return d;
+    int n = atomic_load(&g_nds);
+    if (n >= MAX_DSITES) return NULL;
+    d = &g_ds[n];
+    d->pc = pc; d->base = (uint8_t)base; d->src = (uint8_t)src; d->xmm = (uint8_t)xmm;
+    atomic_store(&g_nds, n + 1);
+    if (persist && g_sites_path[0]) {
+        FILE *f = fopen(g_sites_path, "a");
+        if (f) { fprintf(f, "%llx %d %d %d\n", (unsigned long long)pc, base, src, xmm); fclose(f); }
+    }
+    w64_log_always("[rotrx] discover-v1 health store site 0x%llx base=%d src=%d xmm=%d", (unsigned long long)pc, base, src, xmm);
+    return d;
+}
+
+static uint32_t site_get(void *cpu, const hk_dsite *d)
+{
+    if (d->xmm) return *(uint32_t *)((uint8_t *)cpu + 152 + 16 * d->src);
+    return (uint32_t)R(cpu, d->src);
+}
+
+static void site_set(void *cpu, const hk_dsite *d, int32_t v)
+{
+    if (d->xmm) { *(int32_t *)((uint8_t *)cpu + 152 + 16 * d->src) = v; return; }
+    R(cpu, d->src) = (uint64_t)(uint32_t)v;   /* a 32-bit register write zero-extends */
+}
+
+static void site_apply(void *cpu, hk_dsite *d)
+{
+    uint64_t H = R(cpu, d->base);
+    if (!ok_ptr(H)) return;
+    atomic_fetch_add_explicit(&d->hits, 1, memory_order_relaxed);
+    int32_t old = *(int32_t *)(uintptr_t)(H + 0x28);
+    int32_t nv = (int32_t)site_get(cpu, d);
+    if (nv >= old || old <= 0 || old > 1000000) return;
+    uint64_t X = *(uint64_t *)(uintptr_t)(H + 8);            /* health component shape */
+    if (!ok_ptr(X)) return;
+    int lara = H == atomic_load_explicit(&g_lara_h, memory_order_relaxed) || *(int32_t *)(uintptr_t)(X + 0x20) != 0;
+    if (lara) {
+        if (atomic_load_explicit(&g_on[HK_GOD], memory_order_relaxed)) {
+            site_set(cpu, d, old);                             /* the hit never lands */
+            atomic_fetch_add(&d->blocked, 1);
+            atomic_fetch_add(&g_writes[HK_GOD], 1);
+        }
+    } else if (atomic_load_explicit(&g_on[HK_DAMAGE], memory_order_relaxed)) {
+        float m = atomic_load_explicit(&g_param[HK_DAMAGE], memory_order_relaxed);
+        int32_t v = old - (int32_t)lroundf((float)(old - nv) * (m < 1.0f ? 1.0f : m));
+        if (v < 0) v = 0;
+        site_set(cpu, d, v);
+        atomic_fetch_add(&d->boosted, 1);
+        atomic_fetch_add(&g_writes[HK_DAMAGE], 1);
+    }
+}
+
+static void watch(void *cpu, uint64_t tag)
+{
+    atomic_fetch_add_explicit(&g_watch_hits, 1, memory_order_relaxed);
+    uint64_t pc = tag & ((1ull << 48) - 1);
+    int base = (int)((tag >> 56) & 15), src = (int)((tag >> 52) & 15), xmm = (int)((tag >> 62) & 1);
+    hk_dsite *d = dsite_find(pc);
+    if (!d) {
+        uint64_t lh = atomic_load_explicit(&g_lara_h, memory_order_relaxed);
+        if (!lh || R(cpu, base) != lh) return;
+        hk_dsite probe = { .pc = pc, .base = (uint8_t)base, .src = (uint8_t)src, .xmm = (uint8_t)xmm };
+        int32_t old = *(int32_t *)(uintptr_t)(lh + 0x28), nv = (int32_t)site_get(cpu, &probe);
+        if (!(nv < old && old > 0)) return;                    /* only a health LOSS identifies the site */
+        d = dsite_add(pc, base, src, xmm, 1);
+        if (!d) return;
+    }
+    site_apply(cpu, d);
+}
+
 /* damage: last seen hp per enemy health component (lock-free, races are harmless) */
 #define DMG_SLOTS 2048
 static _Atomic uint64_t g_dmg_h[DMG_SLOTS];
@@ -65,6 +164,7 @@ static void hook_god(void *cpu)
     int32_t flag = ok_ptr(X) ? *(int32_t *)(uintptr_t)(X + 0x20) : 0;
     int32_t *hp = (int32_t *)(uintptr_t)(H + 0x28);
     float *hpf = (float *)(uintptr_t)(H + 0x2C);
+    if (flag != 0) atomic_store_explicit(&g_lara_h, H, memory_order_relaxed);  /* discover-v1 */
     if (flag != 0) {
         /* player: exactly the table's godmode (hp = max, float mirror) */
         if (atomic_load_explicit(&g_on[HK_GOD], memory_order_relaxed)) {
@@ -99,6 +199,9 @@ static void hook_god(void *cpu)
 static void hook_builtin(void *cpu, uint64_t pc);
 static void hook_cb(void *cpu, uint64_t pc)
 {
+    if (pc >> 63) { watch(cpu, pc); return; }               /* discover-v1 tagged store */
+    hk_dsite *d = dsite_find(pc);
+    if (d) site_apply(cpu, d);                                /* a learned damage site */
     hook_builtin(cpu, pc);
     rotrx_ct_run(cpu, pc);          /* ct-v1: scripts from the imported .CT table */
 }
@@ -157,7 +260,7 @@ static uint64_t find(const uint8_t *img, size_t size, const hk_site *s, int *nma
 void rotrx_hooks_setup(uint64_t base, size_t size)
 {
     const uint8_t *img = (const uint8_t *)(uintptr_t)base;
-    uint64_t pcs[HK_COUNT + 64];
+    uint64_t pcs[HK_COUNT + 32 + 64];
     size_t n = 0;
     g_found = 0;
     for (int i = 0; i < HK_COUNT; i++) {
@@ -174,6 +277,24 @@ void rotrx_hooks_setup(uint64_t base, size_t size)
                        off ? "found" : "NOT FOUND", (unsigned long long)g_pc[i], nm);
     }
     if (g_found & (1 << HK_GOD)) g_found |= 1 << HK_DAMAGE;
+    /* discover-v1: learned damage sites from earlier sessions + discovery switch */
+    const char *sp = getenv("ROTRX_SITES_PATH");
+    if (sp && *sp) {
+        snprintf(g_sites_path, sizeof g_sites_path, "%s", sp);
+        FILE *f = fopen(sp, "r");
+        unsigned long long spc; int b, sr, x;
+        while (f && fscanf(f, "%llx %d %d %d", &spc, &b, &sr, &x) == 4 && n < HK_COUNT + 32) {
+            if (spc < base || spc >= base + size || b < 0 || b > 15 || sr < 0 || sr > 15) continue;
+            if (dsite_add(spc, b, sr, x, 0)) pcs[n++] = spc;
+        }
+        if (f) fclose(f);
+        w64_log_always("[rotrx] discover-v1 loaded %d learned site(s)", atomic_load(&g_nds));
+    }
+    const char *dv = getenv("ROTRX_DISCOVER");
+    int discover = dv && *dv == '1';
+    w64_jit_set_discover(discover);
+    if (discover) w64_log_always("[rotrx] discover-v1 ON: stores to [reg+28h] are watched");
+
     /* ct-v1: the owner's imported table (path set by the game activity) */
     const char *ct = getenv("ROTRX_CT_PATH");
     if (ct && *ct) {
@@ -195,6 +316,18 @@ void rotrx_hook_enable(int id, int on, float param)
 }
 
 int rotrx_hooks_found(void) { return g_found; }
+
+int rotrx_sites_report(char *out, size_t n)
+{
+    int k = snprintf(out, n, "discover-v1 watch=%lld lara=0x%llx sites=%d", (long long)atomic_load(&g_watch_hits),
+                     (unsigned long long)atomic_load(&g_lara_h), atomic_load(&g_nds));
+    for (int i = 0; i < atomic_load(&g_nds) && k > 0 && (size_t)k < n; i++)
+        k += snprintf(out + k, n - (size_t)k, "\n  site 0x%llx base=%d src=%d xmm=%d hits=%lld blocked=%lld boosted=%lld",
+                      (unsigned long long)g_ds[i].pc, g_ds[i].base, g_ds[i].src, g_ds[i].xmm,
+                      (long long)atomic_load(&g_ds[i].hits), (long long)atomic_load(&g_ds[i].blocked),
+                      (long long)atomic_load(&g_ds[i].boosted));
+    return k;
+}
 
 void rotrx_hook_status(int id, long long out[3])
 {

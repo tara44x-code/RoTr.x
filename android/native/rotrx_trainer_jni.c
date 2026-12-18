@@ -90,6 +90,12 @@ JNIEXPORT jlongArray JNICALL F(nativeHookStatus)(JNIEnv *env, jclass c, jint id)
     (*env)->SetLongArrayRegion(env, a, 0, 3, v);
     return a;
 }
+JNIEXPORT jstring JNICALL F(nativeSitesReport)(JNIEnv *env, jclass c)
+{
+    static char buf[4096];
+    rotrx_sites_report(buf, sizeof buf);
+    return (*env)->NewStringUTF(env, buf);
+}
 JNIEXPORT void JNICALL F(nativeSetTimeScale)(JNIEnv *e, jclass c, jfloat s)
 {
     if (s < 0.1f) s = 0.1f;

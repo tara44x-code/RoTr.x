@@ -132,6 +132,19 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.16: owner's rotrx.15 run: god healed 4906 times yet Lara died to the bear (one big hit
+  reaches 0 before the god site runs again); damage writes 0 at the god site (it only sees Lara); speed did
+  nothing. Fixes:
+  * speed-v2: the scale moved into `w64_qpc` itself (all its callers are guest-facing: QPC import, core.c
+    HF_QPC fast path, msvcp _Query_perf_counter). v1 scaled only the import, the game uses the fast path.
+  * discover-v1: launcher toggle "🔬 وضع الاكتشاف" -> ROTRX_DISCOVER=1 -> `w64_jit_set_discover` (lib.rs,
+    part of the cache key "d1") -> lower.rs `discover_tag` hooks every `mov [base+28h], r32` and
+    `movd [base+28h], xmm` with tag 1<<63|xmm<<62|base<<56|src<<52|pc. `rotrx_hooks.c watch()`: the god site
+    records Lara's component (g_lara_h); a store that LOWERS it is the damage store -> saved to
+    filesDir/rotrx_sites.txt (ROTRX_SITES_PATH) and applied from then on: before the store, the source
+    register (or xmm low dword) in SeCpu is changed: Lara keeps her old value (god, blocks the hit), other
+    health-shaped components (valid [H+8]) lose the difference x multiplier. Learned sites load at boot as
+    plain hooks, so discovery is needed once; the report shows "discover-v1 ... site 0x..." lines.
 - 0.2.0-rotrx.15: owner's first hooks report on device (rotrx.14): found=0x3f, god hits 30986 writes 1,
   ammo hits 21678 writes 1, items writes 13, skill hits 0 (skill screen not opened), reload hits 3272
   (not enabled), damage on but writes 0 (unclear: no fight yet, or the god site only sees Lara), ct not
