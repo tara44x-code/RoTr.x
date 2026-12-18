@@ -141,8 +141,10 @@ jobs:
           test -s work/release.keystore
       - name: RoTr.x trainer scanner tests (trainer-v1)
         run: |
-          cc -O2 -std=gnu11 -Wall -Wextra -Werror -Iandroid/native tests/test_rotrx_hooks.c android/native/rotrx_hooks.c -lm -o /tmp/test_rotrx_hooks
+          cc -O2 -std=gnu11 -Wall -Wextra -Werror -Wno-format-truncation -Iandroid/native tests/test_rotrx_hooks.c android/native/rotrx_hooks.c android/native/rotrx_ct.c -lm -o /tmp/test_rotrx_hooks
           /tmp/test_rotrx_hooks
+          cc -O2 -std=gnu11 -Wall -Wextra -Werror -Wno-format-truncation -Iandroid/native tests/test_rotrx_ct.c android/native/rotrx_ct.c -lm -o /tmp/test_rotrx_ct
+          /tmp/test_rotrx_ct tests/fixtures/rotrx_selftest.ct
           cc -O2 -std=gnu11 -Wall -Wextra -Werror -Iandroid/native tests/test_rotrx_trainer.c android/native/rotrx_trainer.c -lm -lpthread -o /tmp/test_rotrx_trainer
           /tmp/test_rotrx_trainer
       - name: Build AOT-only APK
@@ -320,6 +322,9 @@ jobs:
           grep -m1 -F 'rotrx autotune-v1' /tmp/dex.strings
           grep -m1 -F 'rotrx trainer-v1 ready' /tmp/dex.strings
           grep -m1 -F 'rotrx hooks-v1 on id=' /tmp/dex.strings
+          grep -m1 -F 'rotrx ct-v1 imported scripts=' /tmp/dex.strings
+          grep -m1 -F 'rotrx ct-v1 on ' /tmp/dex.strings
+          grep -m1 -F 'ct-v1 table %s' /tmp/libmain.strings
           grep -m1 -F 'rotrx speed-v1 scale=' /tmp/dex.strings
           grep -m1 -F 'hooks-v1 registered' /tmp/libmain.strings
           grep -m1 -F 'rotrx trainer-v3 auto kind=' /tmp/dex.strings

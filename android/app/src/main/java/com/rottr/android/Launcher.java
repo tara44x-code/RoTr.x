@@ -55,7 +55,10 @@ import java.util.Locale;
  * (Auto / Bundled Turnip / System / Custom .zip/.so), saves, presets, and launches the game.
  */
 public class Launcher extends Activity {
-    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3, EXPORT_LOG = 4;
+    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3, EXPORT_LOG = 4, PICK_CT = 5;
+
+    /** ct-v1: the imported Cheat Engine table the game reads at boot. */
+    static java.io.File ctFile(android.content.Context c) { return new java.io.File(new java.io.File(c.getFilesDir(), "ct"), "active.ct"); }
     static final String PREFS = "rottrrecomp";
     static final boolean LOG = "1".equals(System.getenv("W64_LOG")); // loggers-off-v1
     static final String PREF_RES = "res_mode";     // RenderRes modes; saved 900/1080 migrate
@@ -106,7 +109,7 @@ public class Launcher extends Activity {
     private View[] catPages;
     private int openCat = -1;
     private ProgressBar bar;
-    private IceRow play, graphicsBtn, controlsBtn, exitBtn, optionsBtn, repoBtn, licBtn, autoTuneBtn;
+    private IceRow play, graphicsBtn, controlsBtn, exitBtn, optionsBtn, repoBtn, licBtn, autoTuneBtn, ctBtn;
     private IceRow importBtn, packBtn;
     private Button cancelBtn;
     // ice-launcher-v1 (was modern-launcher-v1): this screen is both the
@@ -2048,6 +2051,15 @@ public class Launcher extends Activity {
         setupRow(repoBtn, "ic_download", "lbl_repo", R.string.label_repo, MODE_RIGHT);
         repoBtn.valueText = "v" + BuildConfig.VERSION_NAME;
         addFeature(pageOptions, repoBtn, 100, 10);
+        ctBtn = featureButton(R.string.label_ct_import, v -> {
+            Intent ci = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            ci.addCategory(Intent.CATEGORY_OPENABLE);
+            ci.setType("*/*");
+            startActivityForResult(ci, PICK_CT);
+        });
+        setupRow(ctBtn, "ic_download", null, R.string.label_ct_import, MODE_RIGHT);
+        ctBtn.valueText = ctFile(this).exists() ? "✓" : "";
+        addFeature(pageOptions, ctBtn, 100, 10);
         licBtn = featureButton(R.string.label_licenses, v -> showLicenses());
         setupRow(licBtn, "ic_info", "lbl_about", R.string.label_licenses, MODE_ARROW);
         addFeature(pageOptions, licBtn, 100, 10);
@@ -2082,6 +2094,7 @@ public class Launcher extends Activity {
         if (clearJitBtn != null) optionRows.add(clearJitBtn);
         optionRows.add(exportLogBtn);
         optionRows.add(copyLogBtn);
+        optionRows.add(ctBtn);
         optionRows.add(repoBtn);
         optionRows.add(licBtn);
         pageButtons.add(optionRows);
@@ -2565,6 +2578,29 @@ public class Launcher extends Activity {
                     ui.post(() -> showStatus(getString(R.string.status_log_export_failed, String.valueOf(e.getMessage()))));
                 }
             }, "log-export").start();
+            return;
+        }
+        if (req == PICK_CT && res == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            new Thread(() -> {
+                try {
+                    byte[] b;
+                    try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                        if (in == null) throw new java.io.IOException("no stream");
+                        b = Updater.readAll(in);
+                    }
+                    String t = new String(b, StandardCharsets.UTF_8);
+                    if (!t.contains("<CheatTable") || b.length > (8 << 20)) throw new java.io.IOException("not a .CT table");
+                    int n = t.split("<AssemblerScript>", -1).length - 1;
+                    java.io.File f = ctFile(this);
+                    f.getParentFile().mkdirs();
+                    try (java.io.FileOutputStream os = new java.io.FileOutputStream(f)) { os.write(b); }
+                    android.util.Log.i("ROTTR", "rotrx ct-v1 imported scripts=" + n + " bytes=" + b.length);
+                    ui.post(() -> showStatus(getString(R.string.ct_imported, n)));
+                } catch (Exception e) {
+                    ui.post(() -> showStatus(getString(R.string.ct_import_failed, String.valueOf(e.getMessage()))));
+                }
+            }, "ct-import").start();
             return;
         }
         if (req == PICK_DRIVER && res == RESULT_OK && data != null && data.getData() != null) {

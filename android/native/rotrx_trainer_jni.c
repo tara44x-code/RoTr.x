@@ -96,3 +96,19 @@ JNIEXPORT void JNICALL F(nativeSetTimeScale)(JNIEnv *e, jclass c, jfloat s)
     if (s > 4.0f) s = 4.0f;
     w64_time_scale = s;
 }
+
+/* ct-v1 */
+#include "rotrx_ct.h"
+JNIEXPORT jint JNICALL F(nativeCtCount)(JNIEnv *e, jclass c) { return rotrx_ct_count(); }
+JNIEXPORT jstring JNICALL F(nativeCtName)(JNIEnv *env, jclass c, jint i) { return (*env)->NewStringUTF(env, rotrx_ct_name(i)); }
+JNIEXPORT jstring JNICALL F(nativeCtWhy)(JNIEnv *env, jclass c, jint i) { return (*env)->NewStringUTF(env, rotrx_ct_why(i)); }
+JNIEXPORT void JNICALL F(nativeCtEnable)(JNIEnv *e, jclass c, jint i, jint on) { rotrx_ct_enable(i, on); }
+JNIEXPORT jlongArray JNICALL F(nativeCtStatus)(JNIEnv *env, jclass c, jint i)
+{
+    long long st[5];
+    rotrx_ct_status(i, st);
+    jlongArray a = (*env)->NewLongArray(env, 5);
+    jlong v[5] = { st[0], st[1], st[2], st[3], st[4] };
+    (*env)->SetLongArrayRegion(env, a, 0, 5, v);
+    return a;
+}

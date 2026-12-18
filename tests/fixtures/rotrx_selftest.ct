@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CheatTable CheatEngineTableVersion="45">
+  <CheatEntries>
+    <CheatEntry>
+      <ID>1</ID>
+      <Description>"RoTr.x self-test: keep health full"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>// written for the RoTr.x CI test, not from any published table
+[ENABLE]
+aobscanmodule(t_hp,GAME.exe,48 8B 81 ?? ?? 00 00 66 0F 6E 40 28)
+alloc(blk,1024)
+label(back)
+label(skip)
+label(originalcode)
+registersymbol(t_hp)
+blk:
+  push rdx
+  mov rax,[rcx+2A8]
+  mov rdx,[rax+08]
+  test rdx,rdx
+  jz skip
+  cmp dword ptr [rdx+20],00
+  je skip
+  movd xmm0,[rcx+2C4]
+  movd [rax+28],xmm0
+  cvtdq2ps xmm0,xmm0
+  movss [rax+2C],xmm0
+skip:
+  pop rdx
+originalcode:
+  mov rax,[rcx+000002A8]
+  jmp back
+t_hp:
+  jmp blk
+  nop 2
+back:
+[DISABLE]
+t_hp:
+  db 48 8B 81 A8 02 00 00
+dealloc(blk)
+</AssemblerScript>
+    </CheatEntry>
+    <CheatEntry>
+      <ID>2</ID>
+      <Description>"RoTr.x self-test: list counter to 500"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+aobscanmodule(t_list,GAME.exe,39 48 08 74 08 48 8B 00)
+alloc(blk2,1024)
+label(walk)
+label(found)
+label(exit)
+label(originalcode)
+label(lastNode)
+registersymbol(lastNode)
+blk2:
+walk:
+  cmp [rax+08],ecx
+  je found
+  mov rax,[rax]
+  test rax,rax
+  jne walk
+found:
+  test rax,rax
+  je exit
+  mov [lastNode],rax
+  mov word ptr [rax+0C],#500
+  inc dword ptr [rax+10]
+originalcode:
+  movzx eax,word ptr [rax+0C]
+  ret
+exit:
+  jmp exit
+lastNode:
+  dq 0
+t_list+2:
+  jmp blk2
+[DISABLE]
+</AssemblerScript>
+    </CheatEntry>
+    <CheatEntry>
+      <ID>3</ID>
+      <Description>"RoTr.x self-test: unsupported op"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+aobscanmodule(t_bad,GAME.exe,39 48 08 74 08 48 8B 00)
+alloc(blk3,64)
+blk3:
+  fsqrt
+t_bad:
+  jmp blk3
+[DISABLE]
+</AssemblerScript>
+    </CheatEntry>
+  </CheatEntries>
+</CheatTable>

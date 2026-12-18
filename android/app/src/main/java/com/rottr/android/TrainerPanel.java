@@ -56,7 +56,7 @@ final class TrainerPanel extends FrameLayout {
     private TextView numberView;
     private final Runnable statusPoll = new Runnable() {
         @Override public void run() {
-            if (getVisibility() == VISIBLE) for (Cheat c : cheats) refreshStatus(c);
+            if (getVisibility() == VISIBLE) { for (Cheat c : cheats) refreshStatus(c); refreshCt(); }
             ui.postDelayed(this, 1000);
         }
     };
@@ -180,6 +180,7 @@ final class TrainerPanel extends FrameLayout {
         list.setOrientation(LinearLayout.VERTICAL);
         sv.addView(list);
         for (Cheat c : cheats) list.addView(card(c));
+        addCtSection(list);
     }
 
     private View card(Cheat c) {
@@ -237,6 +238,68 @@ final class TrainerPanel extends FrameLayout {
         lp.bottomMargin = dp(8);
         card.setLayoutParams(lp);
         return card;
+    }
+
+    // ---- ct-v1: one toggle per script of the imported .CT table ----
+    private TextView[] ctStatus = new TextView[0];
+    private boolean[] ctOn = new boolean[0];
+
+    private void addCtSection(LinearLayout list) {
+        int n;
+        try { n = RottrActivity.nativeCtCount(); } catch (Throwable t) { n = 0; }
+        TextView hdr = text(n > 0 ? "📜 من جدول CT (" + n + ")" : "📜 جدول CT: ما مستورد. استورده من اللانشر ← الخيارات ← «استيراد جدول CT».",
+                n > 0 ? 17f : 12f, Color.rgb(255, 214, 222), true);
+        hdr.setPadding(dp(4), dp(10), dp(4), dp(6));
+        list.addView(hdr);
+        ctStatus = new TextView[n];
+        ctOn = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            final int idx = i;
+            String name, why;
+            try { name = RottrActivity.nativeCtName(i); why = RottrActivity.nativeCtWhy(i); } catch (Throwable t) { continue; }
+            LinearLayout card = new LinearLayout(act);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(box(Color.argb(170, 24, 14, 22), Color.argb(150, 170, 40, 58), 12));
+            card.setPadding(dp(10), dp(8), dp(10), dp(8));
+            TextView t = text(name, 15f, Color.WHITE, true);
+            t.setTextDirection(View.TEXT_DIRECTION_LTR);
+            card.addView(t);
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            boolean usable = why == null || why.isEmpty();
+            addBtn(row, "▶ تشغيل", v -> {
+                RottrActivity.nativeCtEnable(idx, 1); ctOn[idx] = true;
+                Log.i("ROTTRRecomp", "rotrx ct-v1 on " + idx);
+                refreshCt();
+            });
+            addBtn(row, "⏹ إيقاف", v -> {
+                RottrActivity.nativeCtEnable(idx, 0); ctOn[idx] = false;
+                refreshCt();
+            });
+            if (usable) card.addView(row);
+            ctStatus[i] = text(usable ? "الحالة: مو مفعّل" : "⚠ ما ينفع هنا: " + why, 12.5f,
+                    usable ? Color.rgb(170, 160, 170) : Color.rgb(255, 160, 120), true);
+            ctStatus[i].setPadding(0, dp(4), 0, 0);
+            card.addView(ctStatus[i]);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(8);
+            list.addView(card, lp);
+        }
+    }
+
+    private void refreshCt() {
+        for (int i = 0; i < ctStatus.length; i++) {
+            if (ctStatus[i] == null) continue;
+            long[] st;
+            try { st = RottrActivity.nativeCtStatus(i); } catch (Throwable t) { return; }
+            if (st == null || st[0] == 0) continue;
+            if (st[1] == 0) { ctStatus[i].setText("الحالة: مو مفعّل"); ctStatus[i].setTextColor(Color.rgb(170, 160, 170)); continue; }
+            String s = st[2] == 0 ? "⏳ شغّال، ينتظر اللعبة توصل لهالجزء"
+                    : "✅ شغّال · اللعبة مرّت " + st[2] + " مرة · كتب " + st[3];
+            if (st[4] > 0) s += " · ⚠ توقف " + st[4];
+            ctStatus[i].setText(s);
+            ctStatus[i].setTextColor(st[2] == 0 ? Color.rgb(255, 210, 120) : Color.rgb(120, 235, 150));
+        }
     }
 
     private void addBtn(LinearLayout row, String t, View.OnClickListener l) {
@@ -432,6 +495,18 @@ final class TrainerPanel extends FrameLayout {
                     hk.append("\n  ").append(hn[id]).append(" found=").append(h[0]).append(" hits=").append(h[1]).append(" writes=").append(h[2]);
                 }
             } catch (Throwable t) { hk.append(" error ").append(t); }
+            try {
+                int cn = RottrActivity.nativeCtCount();
+                hk.append("\nct-v1 scripts=").append(cn);
+                for (int i = 0; i < cn; i++) {
+                    long[] st = RottrActivity.nativeCtStatus(i);
+                    hk.append("\n  [").append(i).append("] ").append(RottrActivity.nativeCtName(i))
+                      .append(" ok=").append(st[0]).append(" on=").append(st[1]).append(" hits=").append(st[2])
+                      .append(" writes=").append(st[3]).append(" faults=").append(st[4]);
+                    String why = RottrActivity.nativeCtWhy(i);
+                    if (why != null && !why.isEmpty()) hk.append(" (").append(why).append(")");
+                }
+            } catch (Throwable t) { hk.append(" ct error ").append(t); }
             r = "RoTr.x " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n" + hk + "\n" + r;
             final String rep = r;
             ui.post(() -> showReport(rep));

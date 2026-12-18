@@ -112,6 +112,18 @@ before delivery, and honesty about what was only tested on the host and not on t
   timeGetTime) by `w64_time_scale`, continuous and monotonic; runtime-internal timing stays real.
 - Panel (rotrx.13): toggles for god, damage x5, ammo 999, no reload, items 999, skill 99, speed x2,
   slow x0.5; coins remain a manual word search. Report starts with per-hook found/hits/writes.
+- ct-v1 (rotrx.14): our own reader for Cheat Engine .CT tables (no CE code). Launcher Options
+  "📜 استيراد جدول CT" copies the table to filesDir/ct/active.ct; RottrActivity sets ROTRX_CT_PATH;
+  `rotrx_hooks_setup` calls `rotrx_ct_load` (android/native/rotrx_ct.c) which parses each
+  AssemblerScript [ENABLE] block: aobscanmodule/aobscan (?? wildcards), alloc entry label, "name+N:"
+  injection offset, data cells (dq/dd/dw/db) as shared symbols. The injection pc joins the AOT hook set;
+  at runtime the entry block is interpreted on a COPY of the guest registers (x86 subset: mov/movzx/movsx/
+  lea/add/sub/and/or/xor/inc/dec/neg/not/cmp/test/jcc/jmp/push/pop/ret/nop + movd/movq/movss/cvtdq2ps/
+  cvtsi2ss/cvt(t)ss2si/addss/subss/mulss/divss/xorps), stopping at originalcode/exit/returnhere/ret, max
+  4096 steps; only memory writes reach the game. Scripts with anything else are listed "unsupported" and
+  never run. The owner's table (6 scripts) passed locally against fake objects (not committed: it is
+  mul0's work); CI uses our own fixture tests/fixtures/rotrx_selftest.ct + tests/test_rotrx_ct.c.
+  A new table changes the hook set = one AOT recompile on the next launch.
 - `Updater.java` (`updater-v1`): quiet check on launcher start, manual check from the updates row.
   Reads `version.json` from our release, downloads `RoTr.x.apk`, checks SHA-256, installs in place
   with PackageInstaller (`REQUEST_INSTALL_PACKAGES`). Upstream updates are never checked.
@@ -120,6 +132,7 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.14: ct-v1 table import + per-script toggles.
 - 0.2.0-rotrx.13: hooks-v1 + speed-v1, panel of toggles.
 - 0.2.0-rotrx.12: trainer-v5 after the owner's rotrx.11 report (aob=match, offsets 2A8/28/2C4 confirmed, but
   all 45 "actors" were static tables inside the exe image, max 122, hp garbage; safety refused god, nothing

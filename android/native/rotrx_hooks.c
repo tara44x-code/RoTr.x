@@ -20,6 +20,8 @@
 #include <stdatomic.h>
 
 #include "rotrx_hooks.h"
+#include "rotrx_ct.h"
+#include <stdlib.h>
 
 extern int32_t w64_jit_set_hooks(const uint64_t *pcs, size_t n, void *cb);
 extern void w64_log_always(const char *fmt, ...);
@@ -94,7 +96,14 @@ static void hook_god(void *cpu)
     atomic_store_explicit(&g_dmg_last[slot], now, memory_order_relaxed);
 }
 
+static void hook_builtin(void *cpu, uint64_t pc);
 static void hook_cb(void *cpu, uint64_t pc)
+{
+    hook_builtin(cpu, pc);
+    rotrx_ct_run(cpu, pc);          /* ct-v1: scripts from the imported .CT table */
+}
+
+static void hook_builtin(void *cpu, uint64_t pc)
 {
     for (int i = 0; i < HK_COUNT; i++) {
         if (g_pc[i] != pc || !g_pc[i]) continue;
@@ -148,7 +157,7 @@ static uint64_t find(const uint8_t *img, size_t size, const hk_site *s, int *nma
 void rotrx_hooks_setup(uint64_t base, size_t size)
 {
     const uint8_t *img = (const uint8_t *)(uintptr_t)base;
-    uint64_t pcs[HK_COUNT];
+    uint64_t pcs[HK_COUNT + 64];
     size_t n = 0;
     g_found = 0;
     for (int i = 0; i < HK_COUNT; i++) {
@@ -165,6 +174,15 @@ void rotrx_hooks_setup(uint64_t base, size_t size)
                        off ? "found" : "NOT FOUND", (unsigned long long)g_pc[i], nm);
     }
     if (g_found & (1 << HK_GOD)) g_found |= 1 << HK_DAMAGE;
+    /* ct-v1: the owner's imported table (path set by the game activity) */
+    const char *ct = getenv("ROTRX_CT_PATH");
+    if (ct && *ct) {
+        int nc = rotrx_ct_load(ct, base, size, pcs + n, 64);
+        n += (size_t)nc;
+        w64_log_always("[rotrx] ct-v1 table %s: %d script(s), %d hookable", ct, rotrx_ct_count(), nc);
+        for (int i = 0; i < rotrx_ct_count(); i++)
+            w64_log_always("[rotrx] ct-v1 [%d] %s %s", i, rotrx_ct_name(i), rotrx_ct_why(i)[0] ? rotrx_ct_why(i) : "ok");
+    }
     int set = w64_jit_set_hooks(pcs, n, (void *)hook_cb);
     w64_log_always("[rotrx] hooks-v1 registered %d hook(s), mask=0x%x", set, g_found);
 }
