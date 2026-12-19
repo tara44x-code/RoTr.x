@@ -123,10 +123,10 @@ JNIEXPORT void JNICALL F(nativeCtLock)(JNIEnv *e, jclass c, jint i, jint mode) {
 JNIEXPORT void JNICALL F(nativeCtDamage)(JNIEnv *e, jclass c, jint i, jint on, jfloat m) { rotrx_ct_damage(i, on, m); }
 JNIEXPORT jlongArray JNICALL F(nativeCtExtra)(JNIEnv *env, jclass c, jint i)
 {
-    long long st[5];
+    long long st[7];
     rotrx_ct_extra(i, st);
-    jlongArray a = (*env)->NewLongArray(env, 5);
-    jlong v[5] = { st[0], st[1], st[2], st[3], st[4] };
-    (*env)->SetLongArrayRegion(env, a, 0, 5, v);
+    jlongArray a = (*env)->NewLongArray(env, 7);
+    jlong v[7] = { st[0], st[1], st[2], st[3], st[4], st[5], st[6] };
+    (*env)->SetLongArrayRegion(env, a, 0, 7, v);
     return a;
 }

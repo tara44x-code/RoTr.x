@@ -194,3 +194,11 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.5: trainer-v1 (guided scans + freeze + engine report).
 - 0.2.0-rotrx.4: start-up video, gyroscope camera/aim.
 - 0.2.0-rotrx.3: rebased on upstream `modern-dxvk` (v0.2.0 features), new icon, autotune, short About.
+
+## rotrx.20 — ct-auto-v1
+- Device report rotrx.19: Godmode writes 35266, bear did not die: manual "Lara only" lock never took (state not 2).
+- ct-auto-v1: for scripts named god/health with an object register, no button needed.
+  Tracks objects at the site (64 slots, spinlock); Lara = earliest-seen object still active
+  (seen within the last 2000 site hits). Others: script skipped, x5 damage applied if on.
+  Manual lock (state 2) still overrides. Report line adds lock/learn/auto/seen/dmg/dmghits.
+- Host test: Lara + bear interleaved → auto=1, bear 200→190 became 150, Lara healed.

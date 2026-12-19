@@ -320,13 +320,13 @@ final class TrainerPanel extends FrameLayout {
             // "god" in the name) get "Lara only" and the damage multiplier
             long[] ext;
             try { ext = RottrActivity.nativeCtExtra(i); } catch (Throwable ignoredExt) { ext = null; }
-            if (usable && ext != null && ext[0] == 1 && name.toLowerCase(java.util.Locale.ROOT).contains("god")) {
+            if (usable && ext != null && ext[0] == 1 && (name.toLowerCase(java.util.Locale.ROOT).contains("god") || name.toLowerCase(java.util.Locale.ROOT).contains("health"))) {
                 LinearLayout row2 = new LinearLayout(act);
                 row2.setOrientation(LinearLayout.HORIZONTAL);
                 addBtn(row2, "🎯 للارا بس", v -> {
                     RottrActivity.nativeCtLock(idx, 1);
                     Log.i("ROTTRRecomp", "rotrx ct-lock-v1 learn " + idx);
-                    Toast.makeText(act, "ابتعد عن الأعداء ثانية وحدة… دا يتعرف على لارا", Toast.LENGTH_LONG).show();
+                    Toast.makeText(act, "اختياري: لارا تتعرف تلقائي. هذا بس إذا تريد تقفل يدوي وانت بعيد عن الأعداء", Toast.LENGTH_LONG).show();
                     refreshCt();
                 });
                 addBtn(row2, "💥 دمج x5", v -> {
@@ -360,7 +360,7 @@ final class TrainerPanel extends FrameLayout {
                 long[] ex0 = null;
                 try { ex0 = RottrActivity.nativeCtExtra(i); } catch (Throwable ignored) { }
                 String t0 = "الحالة: مو مفعّل";
-                if (ex0 != null && ex0[3] == 1) t0 += " · 💥 x5: " + ex0[4] + " ضربة" + (ex0[1] == 2 ? "" : " (يحتاج «للارا بس»)");
+                if (ex0 != null && ex0[3] == 1) t0 += " · 💥 x5: " + ex0[4] + " ضربة";
                 ctStatus[i].setText(t0); ctStatus[i].setTextColor(Color.rgb(170, 160, 170)); continue;
             }
             String s = st[2] == 0 ? "⏳ شغّال، ينتظر اللعبة توصل لهالجزء"
@@ -371,8 +371,9 @@ final class TrainerPanel extends FrameLayout {
             if (ex != null && ex[0] == 1) {
                 if (ex[1] == 1) s += "\n🎯 دا يتعرف على لارا…";
                 else if (ex[1] == 2) s += "\n🎯 للارا بس ✓";
+                else if (ex.length > 5 && ex[5] == 1) s += "\n🎯 لارا تلقائي ✓ (" + ex[6] + " شخصية شافها)";
                 else if (ex[1] == 3) s += "\n🎯 شاف أكثر من شخصية (" + ex[2] + ")، ابتعد عن الأعداء وأعد";
-                if (ex[3] == 1) s += ex[1] == 2 ? " · 💥 x5: " + ex[4] + " ضربة" : " · 💥 يحتاج «للارا بس» أول";
+                if (ex[3] == 1) s += " · 💥 x5: " + ex[4] + " ضربة";
             }
             ctStatus[i].setText(s);
             ctStatus[i].setTextColor(st[2] == 0 ? Color.rgb(255, 210, 120) : Color.rgb(120, 235, 150));
@@ -581,6 +582,10 @@ final class TrainerPanel extends FrameLayout {
                     hk.append("\n  [").append(i).append("] ").append(RottrActivity.nativeCtName(i))
                       .append(" ok=").append(st[0]).append(" on=").append(st[1]).append(" hits=").append(st[2])
                       .append(" writes=").append(st[3]).append(" faults=").append(st[4]);
+                    long[] ex = RottrActivity.nativeCtExtra(i);
+                    if (ex != null && ex.length > 6 && ex[0] == 1)
+                        hk.append(" lock=").append(ex[1]).append(" learn=").append(ex[2]).append(" auto=").append(ex[5])
+                          .append(" seen=").append(ex[6]).append(" dmg=").append(ex[3]).append(" dmghits=").append(ex[4]);
                     String why = RottrActivity.nativeCtWhy(i);
                     if (why != null && !why.isEmpty()) hk.append(" (").append(why).append(")");
                 }

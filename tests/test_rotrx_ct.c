@@ -43,7 +43,7 @@ int main(int argc, char **argv)
         q = (uint64_t)(uintptr_t)EH; memcpy(E + 0x2A8, &q, 8); v = 300; memcpy(E + 0x2C4, &v, 4);
         q = (uint64_t)(uintptr_t)EX; memcpy(EH + 8, &q, 8); v = 1; memcpy(EX + 0x20, &v, 4);   /* bear: flagged too */
         v = 300; memcpy(EH + 0x28, &v, 4);
-        long long ex[5]; rotrx_ct_extra(0, ex); CHECK(ex[0] == 1);      /* object register found (rcx) */
+        long long ex[7]; rotrx_ct_extra(0, ex); CHECK(ex[0] == 1);      /* object register found (rcx) */
         rotrx_ct_lock(0, 1);
         cpu[1] = (uint64_t)(uintptr_t)P;
         for (int k = 0; k < 130; k++) rotrx_ct_run(cpu, base + 0x1000); /* only Lara around */
@@ -65,6 +65,21 @@ int main(int argc, char **argv)
         for (int k = 0; k < 130; k++) { cpu[1] = (uint64_t)(uintptr_t)(k & 1 ? E : P); rotrx_ct_run(cpu, base + 0x1000); }
         rotrx_ct_extra(0, ex); CHECK(ex[1] == 3);
         rotrx_ct_lock(0, 0); rotrx_ct_damage(0, 0, 0);
+
+        /* ---- ct-auto-v1: no button, Lara (seen first, still around) is picked alone ---- */
+        rotrx_ct_damage(0, 1, 5.0f);
+        v = 200; memcpy(EH + 0x28, &v, 4);
+        for (int k = 0; k < 40; k++) {                                   /* Lara and bear both active */
+            cpu[1] = (uint64_t)(uintptr_t)(k & 1 ? E : P);
+            if (k == 21) { v = 190; memcpy(EH + 0x28, &v, 4); }         /* arrow on the bear: -10 */
+            if (k == 22) { v = 7; memcpy(H + 0x28, &v, 4); }            /* bear hits Lara */
+            rotrx_ct_run(cpu, base + 0x1000);
+        }
+        rotrx_ct_extra(0, ex);
+        memcpy(&v, EH + 0x28, 4); printf("auto=%lld seen=%lld bear hp=%d (200-50)\n", ex[5], ex[6], v);
+        CHECK(ex[5] == 1 && v == 150);                                   /* bear not healed, x5 */
+        memcpy(&v, H + 0x28, 4); CHECK(v == 250);                       /* Lara healed */
+        rotrx_ct_damage(0, 0, 0);
     }
 
     static uint8_t n1[0x20], n2[0x20];

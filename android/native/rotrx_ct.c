@@ -59,6 +59,14 @@ typedef struct {
     /* ct-dmg-v1: damage multiplier for every OTHER object at a locked site
      * (ROTTR health layout: H=[obj+2A8], int hp at H+28, float at H+2C) */
     atomic_int dmg_on; _Atomic float dmg_mult; atomic_llong dmg_hits;
+    /* ct-auto-v1: automatic Lara for godmode scripts: the object seen
+     * earliest that is still being seen (enemies appear later) */
+    int is_god;
+    struct { uint64_t obj; uint64_t first, last; } seen[64];
+    int nseen;
+    uint64_t tick;
+    _Atomic uint64_t auto_obj;
+    atomic_flag seen_lock;
 } ct_script;
 
 #define DMG_SLOTS 1024
@@ -541,6 +549,10 @@ static void parse_script(ct_script *S, const char *script)
     }
     S->supported = 1;
     /* ct-lock-v1: object register = base of the first [reg+...] operand */
+    {
+        char lname[128]; snprintf(lname, sizeof lname, "%s", S->name); lower(lname);
+        S->is_god = strstr(lname, "god") || strstr(lname, "health") || strstr(lname, "inf hp"); /* ct-auto-v1 */
+    }
     S->obj_reg = -1;
     for (int i = S->entry + 1; i < S->nlines && S->obj_reg < 0; i++) {
         const char *lb = strchr(S->lines[i], '[');
@@ -642,6 +654,27 @@ void rotrx_ct_run(void *cpu, uint64_t pc)
         if (S->obj_reg >= 0) {
             uint64_t obj = ((uint64_t *)cpu)[S->obj_reg];
             int ls = atomic_load_explicit(&S->lock_state, memory_order_relaxed);
+            if (S->is_god && ls != 1 && ls != 2) {
+                /* ct-auto-v1: track objects; the oldest one still alive is Lara */
+                while (atomic_flag_test_and_set_explicit(&S->seen_lock, memory_order_acquire)) { }
+                uint64_t t = ++S->tick;
+                int k, slot = -1;
+                for (k = 0; k < S->nseen; k++) if (S->seen[k].obj == obj) { S->seen[k].last = t; break; }
+                if (k == S->nseen) {
+                    if (S->nseen < 64) slot = S->nseen++;
+                    else { slot = 0; for (int j = 1; j < 64; j++) if (S->seen[j].last < S->seen[slot].last) slot = j; }
+                    S->seen[slot].obj = obj; S->seen[slot].first = t; S->seen[slot].last = t;
+                }
+                uint64_t best = 0, bf = UINT64_MAX;
+                for (int j = 0; j < S->nseen; j++)
+                    if (t - S->seen[j].last < 2000 && S->seen[j].first < bf) { bf = S->seen[j].first; best = S->seen[j].obj; }
+                atomic_store_explicit(&S->auto_obj, best, memory_order_relaxed);
+                atomic_flag_clear_explicit(&S->seen_lock, memory_order_release);
+                if (obj != best) {
+                    if (atomic_load_explicit(&S->dmg_on, memory_order_relaxed)) ct_damage(S, obj);
+                    continue;                             /* godmode: Lara only */
+                }
+            }
             if (ls == 1) {
                 int seen = 0;
                 for (int k = 0; k < S->nlearn; k++) seen |= S->learn[k] == obj;
@@ -697,13 +730,22 @@ void rotrx_ct_damage(int i, int on, float mult)
 }
 
 /* {has object register, lock state, objects seen while learning, damage on, damage hits} */
-void rotrx_ct_extra(int i, long long out[5])
+void rotrx_ct_extra(int i, long long out[7])
 {
-    memset(out, 0, sizeof(long long) * 5);
+    memset(out, 0, sizeof(long long) * 7);
     if (i < 0 || i >= g_nct) return;
     ct_script *S = &g_ct[i];
     out[0] = S->obj_reg >= 0; out[1] = atomic_load(&S->lock_state); out[2] = S->nlearn;
     out[3] = atomic_load(&S->dmg_on); out[4] = atomic_load(&S->dmg_hits);
+    out[5] = S->is_god && atomic_load(&S->auto_obj) != 0; out[6] = S->nseen;
+}
+
+/* ct-auto-v1: {automatic Lara object, objects tracked} */
+void rotrx_ct_auto(int i, unsigned long long out[2])
+{
+    out[0] = out[1] = 0;
+    if (i < 0 || i >= g_nct) return;
+    out[0] = atomic_load(&g_ct[i].auto_obj); out[1] = (unsigned long long)g_ct[i].nseen;
 }
 const char *rotrx_ct_name(int i) { return i >= 0 && i < g_nct ? g_ct[i].name : ""; }
 const char *rotrx_ct_why(int i) { return i >= 0 && i < g_nct ? g_ct[i].why : ""; }

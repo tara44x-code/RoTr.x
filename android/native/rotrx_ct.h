@@ -12,4 +12,5 @@ void rotrx_ct_enable(int i, int on);
 void rotrx_ct_status(int i, long long out[5]);
 void rotrx_ct_lock(int i, int mode);
 void rotrx_ct_damage(int i, int on, float mult);
-void rotrx_ct_extra(int i, long long out[5]);
+void rotrx_ct_extra(int i, long long out[7]);
+void rotrx_ct_auto(int i, unsigned long long out[2]);
