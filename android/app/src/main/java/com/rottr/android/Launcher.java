@@ -2310,12 +2310,59 @@ public class Launcher extends Activity {
         if (!updateChecked) { updateChecked = true; Updater.check(this, false); }
         if (bgZoom != null) { if (bgZoom.isPaused()) bgZoom.resume(); else if (!bgZoom.isStarted()) bgZoom.start(); }
         if (ambient != null) ambient.start();
+        checkFsrGuard();
+        checkAutoRes();
         SharedPreferences tp = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (!tp.getBoolean(PREF_AUTOTUNED2, false)) applyRecommendedGfx(true);
         if (!tp.getBoolean("rotrx_turbo_v2_reset", false)) {
             tp.edit().putBoolean("rotrx_turbo_v2_reset", true).putBoolean(PREF_WINFG, false).putInt(PREF_FPS, 60).apply();
             updateSettingButtons();
         }
+    }
+    /* fsr-guard-v1: the game process died before FSR1's first frame → SGSR1 */
+    private void checkFsrGuard() {
+        java.io.File pend = new java.io.File(getFilesDir(), "fsr_pending");
+        if (!pend.exists()) return;
+        java.io.File ok = new java.io.File(getFilesDir(), "fsr_ok");
+        if (ok.exists()) { pend.delete(); return; }
+        android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        java.util.List<android.app.ActivityManager.RunningAppProcessInfo> ps = am == null ? null : am.getRunningAppProcesses();
+        if (ps != null) for (android.app.ActivityManager.RunningAppProcessInfo pi : ps)
+            if (pi.processName != null && pi.processName.endsWith(":game")) return;   /* still running */
+        pend.delete();
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_UPSCALE, "sgsr1").commit();
+        android.util.Log.i("ROTTRRecomp", "rotrx fsr-guard-v1 fallback sgsr1");
+        android.widget.Toast.makeText(this, getString(R.string.status_fsr_fallback), android.widget.Toast.LENGTH_LONG).show();
+        updateSettingButtons();
+    }
+    /* auto-res-v1: with an upscaler on, step the render height down one
+     * mode when the last session was GPU-bound under 52 FPS, and back up
+     * (never above h720) when it held 58+ FPS with the GPU under 70%. Only
+     * when the user has not changed the resolution since that launch. */
+    private void checkAutoRes() {
+        java.io.File f = new java.io.File(getFilesDir(), "perf_last");
+        if (!f.exists()) return;
+        String line = readSmallFile(f).trim();
+        f.delete();
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if ("off".equals(upscaleMode(p))) return;
+        String launched = p.getString("autores_launch_res", "");
+        String cur = currentResMode(p);
+        if (!cur.equals(launched)) return;
+        String[] t = line.split(" ");
+        if (t.length < 4) return;
+        try {
+            int n = Integer.parseInt(t[0]), bound = Integer.parseInt(t[3]);
+            double fps = Double.parseDouble(t[1]), gpu = Double.parseDouble(t[2]);
+            int[] panel = panelSize(this);
+            String to = RenderRes.autoResDecide(cur, RenderRes.resModes(panel[0], panel[1]), n, fps, gpu, bound);
+            android.util.Log.i("ROTTRRecomp", "rotrx auto-res-v1 n=" + n + " fps=" + fps + " gpu=" + gpu + " bound=" + bound + " " + cur + " -> " + to);
+            if (to == null) return;
+            p.edit().putString(PREF_RES, to).putString("autores_launch_res", "").commit();
+            int[] s = RenderRes.renderSize(to, panel[0], panel[1]);
+            android.widget.Toast.makeText(this, getString(R.string.status_autores, (int) Math.round(fps), s[1]), android.widget.Toast.LENGTH_LONG).show();
+            updateSettingButtons();
+        } catch (Throwable ignored) { }
     }
     private static boolean updateChecked;
     private android.animation.ObjectAnimator bgZoom;
@@ -2468,6 +2515,8 @@ public class Launcher extends Activity {
         stopStickRepeat();
         confirmKeyDown = 0;
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        p.edit().putString("autores_launch_res", currentResMode(p)).apply();   // auto-res-v1
+        new java.io.File(getFilesDir(), "perf_last").delete();
         Intent i = new Intent(this, RottrActivity.class);
         i.putExtra("game_dir", gameDir(this).getAbsolutePath());
         i.putExtra("user_dir", userDir(this).getAbsolutePath());

@@ -26,5 +26,7 @@ for name, body in arrays:
     assert i == len(words), name
     assert not (ops & {103, 104}), (name, ops & {103, 104})
     assert not (modes & {4459, 4460, 4461, 4462, 4463}), (name, modes)
+    if name == "FSR1_EASU" and "--after-regen" in sys.argv:  # fsr-adreno-v2: gather-free EASU
+        assert 96 not in ops, "FSR1_EASU still uses OpImageGather"
     print(name, len(words), "words OK, execution modes", sorted(modes))
 print("upscale SPIR-V OK")

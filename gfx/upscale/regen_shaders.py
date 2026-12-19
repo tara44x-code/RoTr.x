@@ -23,6 +23,8 @@ for name, f in shaders:
         subprocess.run([glslang, "-V", "--target-env", "vulkan1.1",
                         "-I" + str(here), str(here / "shaders" / f),
                         "-o", tf.name], check=True)
+        subprocess.run(["spirv-val", "--target-env", "vulkan1.1", tf.name],
+                       check=True)  # fsr-adreno-v2: CI regenerates + validates
         data = pathlib.Path(tf.name).read_bytes()
     words = struct.unpack("<%dI" % (len(data) // 4), data)
     i, ops, modes = 5, set(), set()

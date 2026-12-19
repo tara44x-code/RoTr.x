@@ -97,4 +97,15 @@ final class RenderRes {
         }
         return modes[modes.length - 1];
     }
+
+    /* auto-res-v1 (used by Launcher.checkAutoRes) */
+    static String autoResDecide(String cur, String[] modes, int n, double fps, double gpu, int bound) {
+        if (n < 60) return null;
+        int at = -1, cap = modes.length - 1;
+        for (int k = 0; k < modes.length; k++) { if (modes[k].equals(cur)) at = k; if (modes[k].equals("h720")) cap = k; }
+        if (at < 0) return null;
+        if (bound * 2 >= n && fps < 52 && gpu >= 88 && at > 0) return modes[at - 1];
+        if (fps >= 58 && gpu < 70 && bound * 10 < n && at < cap) return modes[at + 1];
+        return null;
+    }
 }

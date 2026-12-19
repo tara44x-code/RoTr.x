@@ -202,3 +202,16 @@ before delivery, and honesty about what was only tested on the host and not on t
   (seen within the last 2000 site hits). Others: script skipped, x5 damage applied if on.
   Manual lock (state 2) still overrides. Report line adds lock/learn/auto/seen/dmg/dmghits.
 - Host test: Lara + bear interleaved → auto=1, bear 200→190 became 150, Lara healed.
+
+## rotrx.21 — fsr-adreno-v2, fsr-guard-v1, auto-res-v1
+- Device log 2026-12-19: FSR1 crashes inside vulkan.adreno.so (SIGSEGV addr 0xf0) before the first
+  frame, every time; SGSR1 runs at 1.3–1.6 ms. Our FSR1 shaders were already FP32 (no half types).
+- fsr-adreno-v2: EASU no longer uses textureGather (the one feature EASU uses that SGSR1/RCAS do not);
+  2x2 footprint emulated with texelFetch, size from con1. Python check: 0 mismatches vs Vulkan gather
+  rules on 20000 corner samples. CI now regenerates SPIR-V with glslang + spirv-val inside the builder
+  image (no local glslang) and asserts no OpImageGather (check_upscale_spirv.py --after-regen).
+- fsr-guard-v1: game writes files/fsr_pending; native writes fsr_ok on the first upscaled frame;
+  launcher onResume: pending + no ok + :game not running → upscale = sgsr1 + toast.
+- auto-res-v1: HudView saves files/perf_last (after 30 s, every 15 s): n, avg fps, avg gpu, gpu-bound polls.
+  Launcher (upscaler on, res unchanged since launch): ≥50% GPU-bound & fps<52 & gpu≥88 → one mode down;
+  fps≥58 & gpu<70 → one mode up, cap h720. Between sessions, not live (the game's render size is fixed at start).

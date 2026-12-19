@@ -833,6 +833,22 @@ public class RottrActivity extends SDLActivity {
         if (!"low".equals(sharpen) && !"high".equals(sharpen)) sharpen = "default";
         nativeSetenv("ROTTR_UPSCALE", upscale);
         nativeSetenv("ROTTR_UPSCALE_SHARP", sharpen);
+        /* fsr-guard-v1: FSR1 crashed inside the Adreno driver at setup on the
+         * owner's device. Mark the try; the native side writes fsr_ok after the
+         * first upscaled frame. The launcher falls back to SGSR1 if the game
+         * process died without it. */
+        java.io.File fsrPend = new java.io.File(getFilesDir(), "fsr_pending");
+        java.io.File fsrOk = new java.io.File(getFilesDir(), "fsr_ok");
+        fsrOk.delete();
+        if ("fsr1".equals(upscale)) {
+            try (java.io.FileOutputStream fo = new java.io.FileOutputStream(fsrPend)) { fo.write('1'); fo.getFD().sync(); }
+            catch (Throwable ignored) { }
+            nativeSetenv("ROTRX_UP_OK_PATH", fsrOk.getAbsolutePath());
+            Log.i("ROTTRRecomp", "rotrx fsr-guard-v1 armed");
+        } else {
+            fsrPend.delete();
+            nativeSetenv("ROTRX_UP_OK_PATH", "");
+        }
         String gameLang = (in != null && in.hasExtra("game_lang")) ? in.getStringExtra("game_lang")
                 : Launcher.gameLang(prefs);
         boolean langOk = false;

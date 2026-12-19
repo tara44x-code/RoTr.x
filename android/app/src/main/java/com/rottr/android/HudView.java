@@ -131,10 +131,26 @@ public class HudView extends View {
 
         updateCpu(now);
         gpuPct = nativeGpu >= 0 ? nativeGpu : readGpuSysfs();
+        recordPerf();
         battTemp = readBattTemp();
         lastPresents = presents;
         lastPollMs = now;
         invalidate();
+    }
+
+    /* auto-res-v1: session FPS/GPU averages for the launcher's smart
+     * resolution. Skips the first 30 s (loading) and hung/paused polls;
+     * saved every 15 s so a crash or kill still leaves the numbers. */
+    private int perfPolls, perfN, perfLowGpuBound;
+    private double perfFps, perfGpu;
+    private void recordPerf() {
+        if (++perfPolls < 60 || hung || fps < 5 || gpuPct < 0) return;
+        perfN++; perfFps += fps; perfGpu += gpuPct;
+        if (fps < 52 && gpuPct >= 90) perfLowGpuBound++;
+        if (perfN % 30 != 0) return;
+        try (java.io.FileWriter w = new java.io.FileWriter(new java.io.File(getContext().getFilesDir(), "perf_last"))) {
+            w.write(String.format(Locale.US, "%d %.2f %.2f %d\n", perfN, perfFps / perfN, perfGpu / perfN, perfLowGpuBound));
+        } catch (Throwable ignored) { }
     }
 
     @Override protected void onDraw(Canvas c) {

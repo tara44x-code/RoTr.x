@@ -1062,6 +1062,11 @@ void note_upscale(bool ran) {
       WLOG("upscale-v1 ACTIVE mode=%s first frame %ux%u -> %ux%u fg=%d",
            upscale_name(), work_extent().width, work_extent().height,
            g.extent.width, g.extent.height, fg_enabled() ? 1 : 0);
+      /* fsr-guard-v1: tell the launcher this upscaler survived setup */
+      const char* okp = std::getenv("ROTRX_UP_OK_PATH");
+      if (okp && *okp) {
+        if (FILE* f = std::fopen(okp, "w")) { std::fputs("ok\n", f); std::fclose(f); }
+      }
     }
   } else {
     g.up_fallback++;

@@ -30,6 +30,8 @@ jobs:
           rm -rf /tmp/rrt
           javac -d /tmp/rrt android/app/src/main/java/com/rottr/android/RenderRes.java tests/TestRenderRes.java
           java -cp /tmp/rrt com.rottr.android.TestRenderRes
+          javac -d /tmp/rrt android/app/src/main/java/com/rottr/android/RenderRes.java tests/TestAutoRes.java
+          java -cp /tmp/rrt com.rottr.android.TestAutoRes
           python3 tests/check_upscale_spirv.py
       # ---- Builder image from GHCR (built once, reused) ----
       - name: Log in to GHCR
@@ -161,7 +163,7 @@ jobs:
             -e ROTTR_KEY_PASSWORD \
             -e CCACHE_DIR=/w/.ci-cache/ccache -e GRADLE_USER_HOME=/w/.ci-cache/gradle \
             -e CARGO_HOME=/w/work/cargo \
-            rottrrecomp-build:1 sh tools/build.sh --aot-only
+            rottrrecomp-build:1 sh -c 'python3 gfx/upscale/regen_shaders.py && python3 tests/check_upscale_spirv.py --after-regen && sh tools/build.sh --aot-only'
       - name: Verify artifact (AOT marker, ice launcher, no game files)
         run: |
           ls -lh out/
