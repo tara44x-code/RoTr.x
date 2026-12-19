@@ -196,9 +196,9 @@
     <string name="label_ct_only">🧩 الترينر: جدول CT فقط</string>
     <string name="ct_only_on">جدول CT فقط: خطافاتنا والاكتشاف طافية من التشغيل الجاي.</string>
     <string name="ct_only_off">الترينر كامل: غشّاتنا ترجع ويّا الجدول من التشغيل الجاي.</string>
-    <string name="label_turbo">🚀 تيربو (مضاعفة الفريمات + تسريع المعالج)</string>
-    <string name="turbo_on">تيربو شغّال: مضاعفة الفريمات x2 لحد 120، والمعالج يسرّع حسب كل فريم.</string>
-    <string name="turbo_off">تيربو طافي: رجع 60 فريم بدون مضاعفة.</string>
+    <string name="label_turbo">🚀 تيربو (تسريع المعالج)</string>
+    <string name="turbo_on">تيربو شغّال: المعالج يسرّع حسب كل فريم. مضاعفة الفريمات طافية والسقف 60.</string>
+    <string name="turbo_off">تيربو طافي.</string>
     <string name="label_licenses">التراخيص</string>
     <string name="upd_checking">دا أدوّر على تحديث…</string>
     <string name="upd_none">عندك آخر نسخة (%1$s).</string>

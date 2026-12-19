@@ -132,6 +132,10 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.18: owner: turbo LOWERED FPS (Win-FG x2 needs GPU time and the GPU was already at 100 %);
+  Lara still died, CT scripts listed but "not active" (no report yet). turbo-v2 = ADPF only; enabling it
+  turns Win-FG off and the cap to 60; a one-time reset (rotrx_turbo_v2_reset) does the same for owners who
+  pressed turbo-v1.
 - 0.2.0-rotrx.17: owner (morning, rotrx.16): CT toggles work; with godmode on some enemies and the bear
   never die and one died but stayed standing -> the [[H+8]+0x20] flag is not player-only in this build (CT
   godmode and our god both heal any flagged actor). Owner chose "CT table only". Changes:

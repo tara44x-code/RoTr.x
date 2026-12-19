@@ -1975,11 +1975,16 @@ public class Launcher extends Activity {
         // and HUD moved here from Options (same prefs, reachable once);
         // importing or removing a custom driver stays in Options.
         LinearLayout pageGfx = categoryPage();
-        // turbo-v1: one tap = Win-FG x2 at a 120 cap + ADPF CPU hints
+        // turbo-v2: ADPF CPU hints only. v1 also switched Win-FG x2 on at a 120
+        // cap: with the GPU already at 100 % the generated frames took GPU time
+        // from real ones and the owner saw FPS drop. Turning turbo on now also
+        // turns Win-FG off and puts the cap back to 60.
         turboBtn = featureButton(R.string.label_turbo, v -> {
             SharedPreferences tp2 = getSharedPreferences(PREFS, MODE_PRIVATE);
-            boolean on = !(tp2.getBoolean(PREF_TURBO, true) && tp2.getBoolean(PREF_WINFG, false));
-            tp2.edit().putBoolean(PREF_TURBO, on).putBoolean(PREF_WINFG, on).putInt(PREF_FPS, on ? 120 : 60).apply();
+            boolean on = !tp2.getBoolean(PREF_TURBO, true);
+            SharedPreferences.Editor te = tp2.edit().putBoolean(PREF_TURBO, on);
+            if (on) te.putBoolean(PREF_WINFG, false).putInt(PREF_FPS, 60);
+            te.apply();
             turboBtn.valueSprite = on ? "toggle_on" : "toggle_off";
             turboBtn.invalidate();
             updateSettingButtons();
@@ -1989,7 +1994,7 @@ public class Launcher extends Activity {
         setupRow(turboBtn, "ic_gauge", null, R.string.label_turbo, MODE_TOGGLE);
         {
             SharedPreferences tp3 = getSharedPreferences(PREFS, MODE_PRIVATE);
-            turboBtn.valueSprite = tp3.getBoolean(PREF_TURBO, true) && tp3.getBoolean(PREF_WINFG, false) ? "toggle_on" : "toggle_off";
+            turboBtn.valueSprite = tp3.getBoolean(PREF_TURBO, true) ? "toggle_on" : "toggle_off";
         }
         addFeature(pageGfx, turboBtn, 96, 10);
         autoTuneBtn = featureButton(R.string.label_autotune, v -> applyRecommendedGfx(true));
@@ -2307,6 +2312,10 @@ public class Launcher extends Activity {
         if (ambient != null) ambient.start();
         SharedPreferences tp = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (!tp.getBoolean(PREF_AUTOTUNED2, false)) applyRecommendedGfx(true);
+        if (!tp.getBoolean("rotrx_turbo_v2_reset", false)) {
+            tp.edit().putBoolean("rotrx_turbo_v2_reset", true).putBoolean(PREF_WINFG, false).putInt(PREF_FPS, 60).apply();
+            updateSettingButtons();
+        }
     }
     private static boolean updateChecked;
     private android.animation.ObjectAnimator bgZoom;
