@@ -316,6 +316,29 @@ final class TrainerPanel extends FrameLayout {
                 refreshCt();
             });
             if (usable) card.addView(row);
+            // ct-lock-v1 / ct-dmg-v1: godmode-like scripts (an object register,
+            // "god" in the name) get "Lara only" and the damage multiplier
+            long[] ext;
+            try { ext = RottrActivity.nativeCtExtra(i); } catch (Throwable t) { ext = null; }
+            if (usable && ext != null && ext[0] == 1 && name.toLowerCase(java.util.Locale.ROOT).contains("god")) {
+                LinearLayout row2 = new LinearLayout(act);
+                row2.setOrientation(LinearLayout.HORIZONTAL);
+                addBtn(row2, "🎯 للارا بس", v -> {
+                    RottrActivity.nativeCtLock(idx, 1);
+                    Log.i("ROTTRRecomp", "rotrx ct-lock-v1 learn " + idx);
+                    Toast.makeText(act, "ابتعد عن الأعداء ثانية وحدة… دا يتعرف على لارا", Toast.LENGTH_LONG).show();
+                    refreshCt();
+                });
+                addBtn(row2, "💥 دمج x5", v -> {
+                    RottrActivity.nativeCtDamage(idx, 1, 5f);
+                    Log.i("ROTTRRecomp", "rotrx ct-dmg-v1 on " + idx);
+                    refreshCt();
+                });
+                addBtn(row2, "⏹ الدمج", v -> { RottrActivity.nativeCtDamage(idx, 0, 5f); refreshCt(); });
+                LinearLayout.LayoutParams r2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                r2.topMargin = dp(6);
+                card.addView(row2, r2);
+            }
             ctStatus[i] = text(usable ? "الحالة: مو مفعّل" : "⚠ ما ينفع هنا: " + why, 12.5f,
                     usable ? Color.rgb(170, 160, 170) : Color.rgb(255, 160, 120), true);
             ctStatus[i].setPadding(0, dp(4), 0, 0);
@@ -333,10 +356,24 @@ final class TrainerPanel extends FrameLayout {
             long[] st;
             try { st = RottrActivity.nativeCtStatus(i); } catch (Throwable t) { return; }
             if (st == null || st[0] == 0) continue;
-            if (st[1] == 0) { ctStatus[i].setText("الحالة: مو مفعّل"); ctStatus[i].setTextColor(Color.rgb(170, 160, 170)); continue; }
+            if (st[1] == 0) {
+                long[] ex0 = null;
+                try { ex0 = RottrActivity.nativeCtExtra(i); } catch (Throwable ignored) { }
+                String t0 = "الحالة: مو مفعّل";
+                if (ex0 != null && ex0[3] == 1) t0 += " · 💥 x5: " + ex0[4] + " ضربة" + (ex0[1] == 2 ? "" : " (يحتاج «للارا بس»)");
+                ctStatus[i].setText(t0); ctStatus[i].setTextColor(Color.rgb(170, 160, 170)); continue;
+            }
             String s = st[2] == 0 ? "⏳ شغّال، ينتظر اللعبة توصل لهالجزء"
                     : "✅ شغّال · اللعبة مرّت " + st[2] + " مرة · كتب " + st[3];
             if (st[4] > 0) s += " · ⚠ توقف " + st[4];
+            long[] ex = null;
+            try { ex = RottrActivity.nativeCtExtra(i); } catch (Throwable ignored) { }
+            if (ex != null && ex[0] == 1) {
+                if (ex[1] == 1) s += "\n🎯 دا يتعرف على لارا…";
+                else if (ex[1] == 2) s += "\n🎯 للارا بس ✓";
+                else if (ex[1] == 3) s += "\n🎯 شاف أكثر من شخصية (" + ex[2] + ")، ابتعد عن الأعداء وأعد";
+                if (ex[3] == 1) s += ex[1] == 2 ? " · 💥 x5: " + ex[4] + " ضربة" : " · 💥 يحتاج «للارا بس» أول";
+            }
             ctStatus[i].setText(s);
             ctStatus[i].setTextColor(st[2] == 0 ? Color.rgb(255, 210, 120) : Color.rgb(120, 235, 150));
         }

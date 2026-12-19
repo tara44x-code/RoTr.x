@@ -10,3 +10,6 @@ const char *rotrx_ct_name(int i);
 const char *rotrx_ct_why(int i);
 void rotrx_ct_enable(int i, int on);
 void rotrx_ct_status(int i, long long out[5]);
+void rotrx_ct_lock(int i, int mode);
+void rotrx_ct_damage(int i, int on, float mult);
+void rotrx_ct_extra(int i, long long out[5]);

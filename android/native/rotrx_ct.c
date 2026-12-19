@@ -51,7 +51,19 @@ typedef struct {
     char why[96];
     atomic_int on;
     atomic_llong hits, writes, faults;
+    /* ct-lock-v1: run only for one object (e.g. Lara in a godmode script) */
+    int obj_reg;                 /* base register of the script's first memory operand, -1 none */
+    atomic_int lock_state;       /* 0 off, 1 learning, 2 locked, 3 several objects seen */
+    _Atomic uint64_t lock_val;
+    uint64_t learn[8]; int nlearn; atomic_int learn_hits;
+    /* ct-dmg-v1: damage multiplier for every OTHER object at a locked site
+     * (ROTTR health layout: H=[obj+2A8], int hp at H+28, float at H+2C) */
+    atomic_int dmg_on; _Atomic float dmg_mult; atomic_llong dmg_hits;
 } ct_script;
+
+#define DMG_SLOTS 1024
+static _Atomic uint64_t g_dh[DMG_SLOTS];
+static _Atomic int32_t g_dlast[DMG_SLOTS];
 
 static ct_script g_ct[CT_MAX_SCRIPTS];
 static int g_nct;
@@ -528,6 +540,16 @@ static void parse_script(ct_script *S, const char *script)
         if (!exec_line(S, NULL, l, &pc, 1)) { snprintf(S->why, sizeof S->why, "unsupported: %.70s", l); return; }
     }
     S->supported = 1;
+    /* ct-lock-v1: object register = base of the first [reg+...] operand */
+    S->obj_reg = -1;
+    for (int i = S->entry + 1; i < S->nlines && S->obj_reg < 0; i++) {
+        const char *lb = strchr(S->lines[i], '[');
+        if (!lb) continue;
+        char r[8] = {0}; int k = 0;
+        for (const char *c = lb + 1; *c && isalnum((unsigned char)*c) && k < 7; c++) r[k++] = *c;
+        int sz; int id = reg_id(r, &sz);
+        if (id >= 0 && sz == 8) S->obj_reg = id;
+    }
 }
 
 static uint64_t aob(const uint8_t *img, size_t size, const ct_script *S)
@@ -585,11 +607,57 @@ int rotrx_ct_load(const char *path, uint64_t base, size_t size, uint64_t *pcs, i
 }
 
 /* called from the hooks-v1 callback for every hooked pc */
+static void ct_damage(ct_script *S, uint64_t obj)
+{
+    if (obj < 0x10000 || (obj & 7) || obj >= 0x800000000000ull) return;
+    uint64_t H = *(uint64_t *)(uintptr_t)(obj + 0x2A8);
+    if (H < 0x10000 || (H & 3) || H >= 0x800000000000ull) return;
+    int32_t *hp = (int32_t *)(uintptr_t)(H + 0x28);
+    float *hpf = (float *)(uintptr_t)(H + 0x2C);
+    uint32_t slot = (uint32_t)((H >> 4) * 0x9E3779B1u) % DMG_SLOTS;
+    for (int probe = 0; probe < 8; probe++, slot = (slot + 1) % DMG_SLOTS) {
+        uint64_t cur = atomic_load_explicit(&g_dh[slot], memory_order_relaxed);
+        if (cur == H) break;
+        if (cur == 0) { atomic_store(&g_dh[slot], H); atomic_store(&g_dlast[slot], *hp); return; }
+        if (probe == 7) return;
+    }
+    int32_t last = atomic_load_explicit(&g_dlast[slot], memory_order_relaxed), now = *hp;
+    if (now < last && now > 0 && last <= 1000000) {
+        float m = atomic_load_explicit(&S->dmg_mult, memory_order_relaxed);
+        int32_t nv = last - (int32_t)lroundf((float)(last - now) * (m < 1.0f ? 1.0f : m));
+        if (nv < 0) nv = 0;
+        *hp = nv; *hpf = (float)nv;
+        atomic_fetch_add(&S->dmg_hits, 1);
+        now = nv;
+    }
+    atomic_store_explicit(&g_dlast[slot], now, memory_order_relaxed);
+}
+
 void rotrx_ct_run(void *cpu, uint64_t pc)
 {
     for (int i = 0; i < g_nct; i++) {
         ct_script *S = &g_ct[i];
-        if (S->pc != pc || !S->supported || !atomic_load_explicit(&S->on, memory_order_relaxed)) continue;
+        if (S->pc != pc || !S->supported) continue;
+        /* ct-lock-v1 / ct-dmg-v1 */
+        if (S->obj_reg >= 0) {
+            uint64_t obj = ((uint64_t *)cpu)[S->obj_reg];
+            int ls = atomic_load_explicit(&S->lock_state, memory_order_relaxed);
+            if (ls == 1) {
+                int seen = 0;
+                for (int k = 0; k < S->nlearn; k++) seen |= S->learn[k] == obj;
+                if (!seen && S->nlearn < 8) S->learn[S->nlearn++] = obj;
+                if (atomic_fetch_add(&S->learn_hits, 1) + 1 >= 120) {
+                    if (S->nlearn == 1) { atomic_store(&S->lock_val, S->learn[0]); atomic_store(&S->lock_state, 2); }
+                    else atomic_store(&S->lock_state, 3);
+                }
+                continue;                                 /* nothing runs while learning */
+            }
+            if (ls == 2 && obj != atomic_load_explicit(&S->lock_val, memory_order_relaxed)) {
+                if (atomic_load_explicit(&S->dmg_on, memory_order_relaxed)) ct_damage(S, obj);
+                continue;                                 /* the script is for the locked object only */
+            }
+        }
+        if (!atomic_load_explicit(&S->on, memory_order_relaxed)) continue;
         atomic_fetch_add_explicit(&S->hits, 1, memory_order_relaxed);
         vm v; memset(&v, 0, sizeof v);
         memcpy(v.r, cpu, sizeof v.r);
@@ -609,6 +677,34 @@ void rotrx_ct_run(void *cpu, uint64_t pc)
 }
 
 int rotrx_ct_count(void) { return g_nct; }
+
+/* ct-lock-v1: mode 1 = learn the single object seen now, 0 = clear */
+void rotrx_ct_lock(int i, int mode)
+{
+    if (i < 0 || i >= g_nct) return;
+    ct_script *S = &g_ct[i];
+    S->nlearn = 0;
+    atomic_store(&S->learn_hits, 0);
+    atomic_store(&S->lock_val, 0);
+    atomic_store(&S->lock_state, mode ? 1 : 0);
+}
+
+void rotrx_ct_damage(int i, int on, float mult)
+{
+    if (i < 0 || i >= g_nct) return;
+    atomic_store(&g_ct[i].dmg_mult, mult);
+    atomic_store(&g_ct[i].dmg_on, on ? 1 : 0);
+}
+
+/* {has object register, lock state, objects seen while learning, damage on, damage hits} */
+void rotrx_ct_extra(int i, long long out[5])
+{
+    memset(out, 0, sizeof(long long) * 5);
+    if (i < 0 || i >= g_nct) return;
+    ct_script *S = &g_ct[i];
+    out[0] = S->obj_reg >= 0; out[1] = atomic_load(&S->lock_state); out[2] = S->nlearn;
+    out[3] = atomic_load(&S->dmg_on); out[4] = atomic_load(&S->dmg_hits);
+}
 const char *rotrx_ct_name(int i) { return i >= 0 && i < g_nct ? g_ct[i].name : ""; }
 const char *rotrx_ct_why(int i) { return i >= 0 && i < g_nct ? g_ct[i].why : ""; }
 void rotrx_ct_enable(int i, int on) { if (i >= 0 && i < g_nct) atomic_store(&g_ct[i].on, on ? 1 : 0); }

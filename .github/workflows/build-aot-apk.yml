@@ -324,6 +324,8 @@ jobs:
           grep -m1 -F 'rotrx hooks-v1 on id=' /tmp/dex.strings
           grep -m1 -F 'rotrx discover-v1 pref=' /tmp/dex.strings
           grep -m1 -F 'rotrx turbo-v1 pref=' /tmp/dex.strings
+          grep -m1 -F 'rotrx ct-lock-v1 learn' /tmp/dex.strings
+          grep -m1 -F 'rotrx ct-dmg-v1 on' /tmp/dex.strings
           grep -m1 -F 'rotrx ct-v2 restored' /tmp/dex.strings
           grep -m1 -F 'turbo-v1 ADPF session on' /tmp/libmain.strings
           grep -m1 -F 'ct-only-v1' /tmp/libmain.strings

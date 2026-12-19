@@ -336,6 +336,9 @@ public class RottrActivity extends SDLActivity {
     static native String nativeCtWhy(int i);
     static native void nativeCtEnable(int i, int on);
     static native long[] nativeCtStatus(int i);
+    static native void nativeCtLock(int i, int mode);
+    static native void nativeCtDamage(int i, int on, float mult);
+    static native long[] nativeCtExtra(int i);
     private TrainerPanel trainerPanel;
     private TextView trainerBtn;
 

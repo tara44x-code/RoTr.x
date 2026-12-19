@@ -132,6 +132,13 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.19: owner's CT-only report (rotrx.17): table Godmode 6161 hits / 12298 writes = it heals every
+  flagged actor (enemies + bear immortal); Lara still died (big hit / scripted kill before the next check).
+  * ct-lock-v1: per script, object register = base of its first [reg+..] operand (rcx for Godmode).
+    "🎯 للارا بس" learns for 120 hits; exactly one object -> locked, the script then runs only for it;
+    several objects -> state 3 ("move away from enemies and retry").
+  * ct-dmg-v1: with a lock, every OTHER object at that site gets the ROTTR health layout damage x5
+    (H=[obj+2A8], hp H+28 int, H+2C float), per-H last-hp table. Buttons on godmode-like CT cards.
 - 0.2.0-rotrx.18: owner: turbo LOWERED FPS (Win-FG x2 needs GPU time and the GPU was already at 100 %);
   Lara still died, CT scripts listed but "not active" (no report yet). turbo-v2 = ADPF only; enabling it
   turns Win-FG off and the cap to 60; a one-time reset (rotrx_turbo_v2_reset) does the same for owners who
