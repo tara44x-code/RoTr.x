@@ -319,7 +319,7 @@ final class TrainerPanel extends FrameLayout {
             // ct-lock-v1 / ct-dmg-v1: godmode-like scripts (an object register,
             // "god" in the name) get "Lara only" and the damage multiplier
             long[] ext;
-            try { ext = RottrActivity.nativeCtExtra(i); } catch (Throwable t) { ext = null; }
+            try { ext = RottrActivity.nativeCtExtra(i); } catch (Throwable ignoredExt) { ext = null; }
             if (usable && ext != null && ext[0] == 1 && name.toLowerCase(java.util.Locale.ROOT).contains("god")) {
                 LinearLayout row2 = new LinearLayout(act);
                 row2.setOrientation(LinearLayout.HORIZONTAL);
