@@ -56,6 +56,7 @@ final class TrainerPanel extends FrameLayout {
     private TextView numberView;
     private final Runnable statusPoll = new Runnable() {
         @Override public void run() {
+            syncCt();
             if (getVisibility() == VISIBLE) { for (Cheat c : cheats) refreshStatus(c); refreshCt(); }
             ui.postDelayed(this, 1000);
         }
@@ -179,7 +180,9 @@ final class TrainerPanel extends FrameLayout {
         LinearLayout list = new LinearLayout(act);
         list.setOrientation(LinearLayout.VERTICAL);
         sv.addView(list);
-        for (Cheat c : cheats) list.addView(card(c));
+        boolean ctOnly = act.getSharedPreferences(Launcher.PREFS, Context.MODE_PRIVATE).getBoolean(Launcher.PREF_CT_ONLY, true);
+        for (Cheat c : cheats) if (!ctOnly || c.kind == 5) list.addView(card(c));   // ct-only-v1: table + speed only
+        ctList = list;
         addCtSection(list);
     }
 
@@ -243,6 +246,41 @@ final class TrainerPanel extends FrameLayout {
     // ---- ct-v1: one toggle per script of the imported .CT table ----
     private TextView[] ctStatus = new TextView[0];
     private boolean[] ctOn = new boolean[0];
+    private LinearLayout ctList;
+    private final java.util.List<View> ctViews = new java.util.ArrayList<>();
+    private boolean ctRestored;
+    private static final String PREF_CT_ENABLED = "rotrx_ct_enabled_v1";
+
+    /** ct-v2: the table is read while the game boots, which can be after the
+     *  panel was built; rebuild the section when the script count changes and
+     *  turn back on the scripts the owner left on last time. */
+    private void syncCt() {
+        int n;
+        try { n = RottrActivity.nativeCtCount(); } catch (Throwable t) { return; }
+        if (ctList != null && n != ctStatus.length) {
+            for (View v : ctViews) ctList.removeView(v);
+            ctViews.clear();
+            addCtSection(ctList);
+        }
+        if (!ctRestored && n > 0) {
+            ctRestored = true;
+            java.util.Set<String> on = act.getSharedPreferences(Launcher.PREFS, Context.MODE_PRIVATE)
+                    .getStringSet(PREF_CT_ENABLED, java.util.Collections.emptySet());
+            for (int i = 0; i < n; i++) {
+                String name = RottrActivity.nativeCtName(i);
+                if (on.contains(name)) { RottrActivity.nativeCtEnable(i, 1); ctOn[i] = true; }
+            }
+            Log.i("ROTTRRecomp", "rotrx ct-v2 restored " + on.size() + " script(s)");
+        }
+    }
+
+    private void rememberCt(int i, boolean on) {
+        android.content.SharedPreferences p = act.getSharedPreferences(Launcher.PREFS, Context.MODE_PRIVATE);
+        java.util.Set<String> set = new java.util.HashSet<>(p.getStringSet(PREF_CT_ENABLED, java.util.Collections.emptySet()));
+        String name = RottrActivity.nativeCtName(i);
+        if (on) set.add(name); else set.remove(name);
+        p.edit().putStringSet(PREF_CT_ENABLED, set).apply();
+    }
 
     private void addCtSection(LinearLayout list) {
         int n;
@@ -251,6 +289,7 @@ final class TrainerPanel extends FrameLayout {
                 n > 0 ? 17f : 12f, Color.rgb(255, 214, 222), true);
         hdr.setPadding(dp(4), dp(10), dp(4), dp(6));
         list.addView(hdr);
+        ctViews.add(hdr);
         ctStatus = new TextView[n];
         ctOn = new boolean[n];
         for (int i = 0; i < n; i++) {
@@ -268,12 +307,12 @@ final class TrainerPanel extends FrameLayout {
             row.setOrientation(LinearLayout.HORIZONTAL);
             boolean usable = why == null || why.isEmpty();
             addBtn(row, "▶ تشغيل", v -> {
-                RottrActivity.nativeCtEnable(idx, 1); ctOn[idx] = true;
+                RottrActivity.nativeCtEnable(idx, 1); ctOn[idx] = true; rememberCt(idx, true);
                 Log.i("ROTTRRecomp", "rotrx ct-v1 on " + idx);
                 refreshCt();
             });
             addBtn(row, "⏹ إيقاف", v -> {
-                RottrActivity.nativeCtEnable(idx, 0); ctOn[idx] = false;
+                RottrActivity.nativeCtEnable(idx, 0); ctOn[idx] = false; rememberCt(idx, false);
                 refreshCt();
             });
             if (usable) card.addView(row);
@@ -284,6 +323,7 @@ final class TrainerPanel extends FrameLayout {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = dp(8);
             list.addView(card, lp);
+            ctViews.add(card);
         }
     }
 
@@ -547,6 +587,7 @@ final class TrainerPanel extends FrameLayout {
             }
             refreshStatus(c);
         }
+        syncCt();
         refreshCt();
     }
     void hide() { setVisibility(GONE); }

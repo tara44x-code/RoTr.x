@@ -49,7 +49,8 @@ function(rottr_game_library name)
       ${ROOT}/gfx/winfg/winfg_presenter.cpp ${ROOT}/gfx/winfg/framegen.cpp
       ${ROOT}/gfx/upscale/fsr1_constants.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/rotrx_trainer.c ${CMAKE_CURRENT_SOURCE_DIR}/rotrx_trainer_jni.c
-      ${CMAKE_CURRENT_SOURCE_DIR}/rotrx_hooks.c ${CMAKE_CURRENT_SOURCE_DIR}/rotrx_ct.c ${ARGN})
+      ${CMAKE_CURRENT_SOURCE_DIR}/rotrx_hooks.c ${CMAKE_CURRENT_SOURCE_DIR}/rotrx_ct.c
+      ${CMAKE_CURRENT_SOURCE_DIR}/rotrx_turbo.c ${ARGN})
   target_include_directories(${name} PRIVATE ${ROOT}/runtime/include ${ROOT}/runtime/src ${ROOT}/third_party/stb)
   if(W64_LAZY_JIT)
     target_compile_definitions(${name} PRIVATE W64_LAZY_JIT=1)

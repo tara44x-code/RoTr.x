@@ -91,6 +91,7 @@ bool g_logged_slots = false;
 // ---- D3D11 trace (HP_D3DTRACE="first-last" frames): draw parameters and hashes of the data the
 // GPU reads, to compare the host (x86-64, lavapipe) with a device draw by draw.
 static unsigned long g_frame;
+extern "C" void rotrx_turbo_frame(void) __attribute__((weak)); /* RoTr.x turbo-v1 (android/native/rotrx_turbo.c) */
 static unsigned g_draw_no;
 /* HUD frame stats: real (non-TEST) presents, EMA frame interval, last present time. */
 static std::atomic<uint64_t> g_hud_frames{0}, g_hud_interval_us{0}, g_hud_last_ns{0};
@@ -850,6 +851,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
     static unsigned long n, bad;
     n++;
     __atomic_store_n(&g_frame, n, __ATOMIC_RELAXED);
+    if (!(flags & DXGI_PRESENT_TEST) && rotrx_turbo_frame) rotrx_turbo_frame();
     if (!(flags & DXGI_PRESENT_TEST)) {
         uint64_t now_ns = mono_ns();
         uint64_t prev_ns = g_hud_last_ns.exchange(now_ns, std::memory_order_relaxed);

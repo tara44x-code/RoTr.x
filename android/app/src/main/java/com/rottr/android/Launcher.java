@@ -109,7 +109,7 @@ public class Launcher extends Activity {
     private View[] catPages;
     private int openCat = -1;
     private ProgressBar bar;
-    private IceRow play, graphicsBtn, controlsBtn, exitBtn, optionsBtn, repoBtn, licBtn, autoTuneBtn, ctBtn, discoverBtn;
+    private IceRow play, graphicsBtn, controlsBtn, exitBtn, optionsBtn, repoBtn, licBtn, autoTuneBtn, ctBtn, discoverBtn, ctOnlyBtn, turboBtn;
     private IceRow importBtn, packBtn;
     private Button cancelBtn;
     // ice-launcher-v1 (was modern-launcher-v1): this screen is both the
@@ -280,7 +280,9 @@ public class Launcher extends Activity {
 
     // ---- RoTr.x autotune-v1: settings picked from the device's SoC + RAM ----
     static final String PREF_AUTOTUNED = "rotrx_autotuned_v1";
-    static final String PREF_DISCOVER = "rotrx_discover_v1"; // discover-v1: watch health stores (one-time, slower)
+    static final String PREF_DISCOVER = "rotrx_discover_v1";
+    static final String PREF_CT_ONLY = "rotrx_ct_only_v1";  // ct-only-v1: default ON (owner's choice)
+    static final String PREF_TURBO = "rotrx_turbo_v1";      // turbo-v1: ADPF hints, default ON // discover-v1: watch health stores (one-time, slower)
     static final String PREF_AUTOTUNED2 = "rotrx_autotuned_v3"; // perf-v1: re-tune once after the 11-22 FPS report
     /** {tier name, res mode, preset, fps, aa, upscale} */
     String[] recommendedGfx() {
@@ -1973,6 +1975,23 @@ public class Launcher extends Activity {
         // and HUD moved here from Options (same prefs, reachable once);
         // importing or removing a custom driver stays in Options.
         LinearLayout pageGfx = categoryPage();
+        // turbo-v1: one tap = Win-FG x2 at a 120 cap + ADPF CPU hints
+        turboBtn = featureButton(R.string.label_turbo, v -> {
+            SharedPreferences tp2 = getSharedPreferences(PREFS, MODE_PRIVATE);
+            boolean on = !(tp2.getBoolean(PREF_TURBO, true) && tp2.getBoolean(PREF_WINFG, false));
+            tp2.edit().putBoolean(PREF_TURBO, on).putBoolean(PREF_WINFG, on).putInt(PREF_FPS, on ? 120 : 60).apply();
+            turboBtn.valueSprite = on ? "toggle_on" : "toggle_off";
+            turboBtn.invalidate();
+            updateSettingButtons();
+            showStatus(getString(on ? R.string.turbo_on : R.string.turbo_off));
+            android.util.Log.i("ROTTR", "rotrx turbo-v1 pref=" + on);
+        });
+        setupRow(turboBtn, "ic_gauge", null, R.string.label_turbo, MODE_TOGGLE);
+        {
+            SharedPreferences tp3 = getSharedPreferences(PREFS, MODE_PRIVATE);
+            turboBtn.valueSprite = tp3.getBoolean(PREF_TURBO, true) && tp3.getBoolean(PREF_WINFG, false) ? "toggle_on" : "toggle_off";
+        }
+        addFeature(pageGfx, turboBtn, 96, 10);
         autoTuneBtn = featureButton(R.string.label_autotune, v -> applyRecommendedGfx(true));
         setupRow(autoTuneBtn, "ic_gauge", null, R.string.label_autotune, MODE_ARROW);
         addFeature(pageGfx, autoTuneBtn, 96, 10);
@@ -2073,6 +2092,17 @@ public class Launcher extends Activity {
         setupRow(discoverBtn, "ic_gauge", null, R.string.label_discover, MODE_TOGGLE);
         discoverBtn.valueSprite = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_DISCOVER, false) ? "toggle_on" : "toggle_off";
         addFeature(pageOptions, discoverBtn, 100, 10);
+        ctOnlyBtn = featureButton(R.string.label_ct_only, v -> {
+            SharedPreferences cp = getSharedPreferences(PREFS, MODE_PRIVATE);
+            boolean on = !cp.getBoolean(PREF_CT_ONLY, true);
+            cp.edit().putBoolean(PREF_CT_ONLY, on).apply();
+            ctOnlyBtn.valueSprite = on ? "toggle_on" : "toggle_off";
+            ctOnlyBtn.invalidate();
+            showStatus(getString(on ? R.string.ct_only_on : R.string.ct_only_off));
+        });
+        setupRow(ctOnlyBtn, "ic_sliders", null, R.string.label_ct_only, MODE_TOGGLE);
+        ctOnlyBtn.valueSprite = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_CT_ONLY, true) ? "toggle_on" : "toggle_off";
+        addFeature(pageOptions, ctOnlyBtn, 100, 10);
         licBtn = featureButton(R.string.label_licenses, v -> showLicenses());
         setupRow(licBtn, "ic_info", "lbl_about", R.string.label_licenses, MODE_ARROW);
         addFeature(pageOptions, licBtn, 100, 10);
@@ -2099,7 +2129,7 @@ public class Launcher extends Activity {
 
         // Focus order, exactly the rows above. Disabled/hidden rows
         // (empty cache, no custom driver) are skipped live.
-        pageButtons.add(new ArrayList<>(java.util.Arrays.asList(autoTuneBtn, presetBtn, resBtn, aaBtn, motionBlurBtn, dofBtn, fpsBtn, winfgBtn, upscaleBtn, sharpenBtn, drvBtn, hudBtn)));
+        pageButtons.add(new ArrayList<>(java.util.Arrays.asList(turboBtn, autoTuneBtn, presetBtn, resBtn, aaBtn, motionBlurBtn, dofBtn, fpsBtn, winfgBtn, upscaleBtn, sharpenBtn, drvBtn, hudBtn)));
         pageButtons.add(new ArrayList<>(java.util.Arrays.asList(
                 touchBtn, gyroBtn, gyroSensBtn, gyroInvXBtn, gyroInvYBtn, gamepadBtn, padCustomizeBtn, padPopupBtn, resetPadBtn)));
         List<Button> optionRows = new ArrayList<>(java.util.Arrays.asList(
@@ -2109,6 +2139,7 @@ public class Launcher extends Activity {
         optionRows.add(copyLogBtn);
         optionRows.add(ctBtn);
         optionRows.add(discoverBtn);
+        optionRows.add(ctOnlyBtn);
         optionRows.add(repoBtn);
         optionRows.add(licBtn);
         pageButtons.add(optionRows);

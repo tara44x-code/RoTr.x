@@ -132,6 +132,17 @@ before delivery, and honesty about what was only tested on the host and not on t
 - 0.2.0-rotrx.1: upstream imported, package renamed, CI adapted (own GHCR image, committed key,
   release publishing). No feature work yet.
 - 0.2.0-rotrx.2: Arabic gothic launcher, animated logo, owner's background, own updater, licences row.
+- 0.2.0-rotrx.17: owner (morning, rotrx.16): CT toggles work; with godmode on some enemies and the bear
+  never die and one died but stayed standing -> the [[H+8]+0x20] flag is not player-only in this build (CT
+  godmode and our god both heal any flagged actor). Owner chose "CT table only". Changes:
+  * ct-only-v1 (default ON, launcher Options toggle): ROTRX_CT_ONLY=1 -> rotrx_hooks_setup registers no
+    built-in hooks, no learned sites, no discovery; panel shows only the table scripts + speed cards.
+  * ct-v2: panel rebuilds the CT section when the script count changes (table loads during boot) and
+    re-enables the scripts left on last time (prefs set rotrx_ct_enabled_v1, by script name).
+  * turbo-v1: android/native/rotrx_turbo.c, ADPF APerformanceHint via dlsym; after 300 frames the 6
+    busiest threads join a session, target = 1e9/FPS cap, each Present (gfx/hp_d3d11.cpp, weak call)
+    reports the frame interval. ROTRX_TURBO (default on) / ROTRX_FPS_CAP. Launcher Graphics "🚀 تيربو"
+    = turbo + Win-FG x2 + FPS cap 120 in one tap. appCategory="game" was already in the manifest.
 - 0.2.0-rotrx.16: owner's rotrx.15 run: god healed 4906 times yet Lara died to the bear (one big hit
   reaches 0 before the god site runs again); damage writes 0 at the god site (it only sees Lara); speed did
   nothing. Fixes:

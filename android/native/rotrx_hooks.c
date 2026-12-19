@@ -263,7 +263,12 @@ void rotrx_hooks_setup(uint64_t base, size_t size)
     uint64_t pcs[HK_COUNT + 32 + 64];
     size_t n = 0;
     g_found = 0;
-    for (int i = 0; i < HK_COUNT; i++) {
+    /* ct-only-v1: owner's choice "CT table only": none of our own hooks,
+     * learned sites or discovery are registered, only the imported table */
+    const char *co = getenv("ROTRX_CT_ONLY");
+    int ct_only = co && *co == '1';
+    if (ct_only) w64_log_always("[rotrx] ct-only-v1: built-in hooks, learned sites and discovery are off");
+    for (int i = 0; i < HK_COUNT && !ct_only; i++) {
         g_pc[i] = 0;
         if (!k_sites[i].len) continue;     /* HK_DAMAGE shares the god site */
         int nm = 0;
@@ -279,7 +284,7 @@ void rotrx_hooks_setup(uint64_t base, size_t size)
     if (g_found & (1 << HK_GOD)) g_found |= 1 << HK_DAMAGE;
     /* discover-v1: learned damage sites from earlier sessions + discovery switch */
     const char *sp = getenv("ROTRX_SITES_PATH");
-    if (sp && *sp) {
+    if (sp && *sp && !ct_only) {
         snprintf(g_sites_path, sizeof g_sites_path, "%s", sp);
         FILE *f = fopen(sp, "r");
         unsigned long long spc; int b, sr, x;
@@ -291,7 +296,7 @@ void rotrx_hooks_setup(uint64_t base, size_t size)
         w64_log_always("[rotrx] discover-v1 loaded %d learned site(s)", atomic_load(&g_nds));
     }
     const char *dv = getenv("ROTRX_DISCOVER");
-    int discover = dv && *dv == '1';
+    int discover = dv && *dv == '1' && !ct_only;
     w64_jit_set_discover(discover);
     if (discover) w64_log_always("[rotrx] discover-v1 ON: stores to [reg+28h] are watched");
 

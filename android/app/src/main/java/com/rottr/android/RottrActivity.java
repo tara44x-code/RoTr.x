@@ -794,6 +794,10 @@ public class RottrActivity extends SDLActivity {
         /* discover-v1: learned damage sites + one-time discovery switch */
         nativeSetenv("ROTRX_SITES_PATH", new java.io.File(getFilesDir(), "rotrx_sites.txt").getAbsolutePath());
         nativeSetenv("ROTRX_DISCOVER", prefs.getBoolean(Launcher.PREF_DISCOVER, false) ? "1" : "0");
+        nativeSetenv("ROTRX_CT_ONLY", prefs.getBoolean(Launcher.PREF_CT_ONLY, true) ? "1" : "0");
+        /* turbo-v1: ADPF performance hints, target = FPS cap */
+        nativeSetenv("ROTRX_TURBO", prefs.getBoolean(Launcher.PREF_TURBO, true) ? "1" : "0");
+        nativeSetenv("ROTRX_FPS_CAP", String.valueOf(prefs.getInt(Launcher.PREF_FPS, 60)));
         nativeSetenv("W64_FPS_CAP", String.valueOf(fpsCap));
         /* winfg-v1: always set, on or off, so a stale env can never
          * enable FG; native reads it lazily at the first Vulkan call. */
