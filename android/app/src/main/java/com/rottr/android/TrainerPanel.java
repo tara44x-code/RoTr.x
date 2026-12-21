@@ -181,7 +181,10 @@ final class TrainerPanel extends FrameLayout {
         list.setOrientation(LinearLayout.VERTICAL);
         sv.addView(list);
         boolean ctOnly = act.getSharedPreferences(Launcher.PREFS, Context.MODE_PRIVATE).getBoolean(Launcher.PREF_CT_ONLY, true);
-        for (Cheat c : cheats) if (!ctOnly || c.kind == 5) list.addView(card(c));   // ct-only-v1: table + speed only
+        // ctv-v2 (owner): with the new trainer on, only what the imported CT
+        // holds is shown; the old fixed cards (speed, coins, built-in hooks) hide.
+        boolean newTr = ctvMode();
+        if (!newTr) for (Cheat c : cheats) if (!ctOnly || c.kind == 5) list.addView(card(c));   // ct-only-v1: table + speed only
         ctList = list;
         addCtSection(list);
         addCtvSection(list);
@@ -546,7 +549,7 @@ final class TrainerPanel extends FrameLayout {
     private void addCtSection(LinearLayout list) {
         int n;
         try { n = RottrActivity.nativeCtCount(); } catch (Throwable t) { n = 0; }
-        TextView hdr = text(n > 0 ? "📜 من جدول CT (" + n + ")" : "📜 جدول CT: ما مستورد. استورده من اللانشر ← الخيارات ← «استيراد جدول CT».",
+        TextView hdr = text(n > 0 ? "📜 من جدول CT (" + n + ")" : "📜 جدول CT: ما مستورد. دوس «📂 استدعاء CT من هنا» تحت.",
                 n > 0 ? 17f : 12f, Color.rgb(255, 214, 222), true);
         hdr.setPadding(dp(4), dp(10), dp(4), dp(6));
         list.addView(hdr);
@@ -581,7 +584,7 @@ final class TrainerPanel extends FrameLayout {
             // "god" in the name) get "Lara only" and the damage multiplier
             long[] ext;
             try { ext = RottrActivity.nativeCtExtra(i); } catch (Throwable ignoredExt) { ext = null; }
-            if (usable && ext != null && ext[0] == 1 && (name.toLowerCase(java.util.Locale.ROOT).contains("god") || name.toLowerCase(java.util.Locale.ROOT).contains("health"))) {
+            if (usable && !ctvMode() && ext != null && ext[0] == 1 && (name.toLowerCase(java.util.Locale.ROOT).contains("god") || name.toLowerCase(java.util.Locale.ROOT).contains("health"))) {
                 LinearLayout row2 = new LinearLayout(act);
                 row2.setOrientation(LinearLayout.HORIZONTAL);
                 addBtn(row2, "🎯 للارا بس", v -> {

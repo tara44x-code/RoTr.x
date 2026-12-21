@@ -251,3 +251,8 @@ before delivery, and honesty about what was only tested on the host and not on t
   writev on self (bad pointers fail, no crash). Panel: value cards (✏ write / 📌 freeze / ⏹), memory scan
   (4/2 bytes, float; new, =, increased, decreased, changed, same; + adds a result) on trainer slot 7.
   tests/test_rotrx_ctv.c: chains, moved pointer, broken pointer, dll, freeze thread, restore, export/re-import.
+
+## rotrx.25 — ctv-v2
+- Owner: with the new trainer on, show only the imported CT's list. TrainerPanel: new mode hides the
+  fixed cards (built-in hooks, speed, coins) and the old Lara-only/x5 row on CT script cards; CT scripts
+  (plain on/off) + CT values + scanner remain. Auto Lara in native godmode is unchanged.
