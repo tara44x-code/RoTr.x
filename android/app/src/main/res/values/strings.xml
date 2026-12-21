@@ -38,7 +38,7 @@
     <string name="upscale_fsr1m">FSR1 خفيف (موبايل)</string>
     <string name="upscale_fsr1c">FSR1 حسابي (compute)</string>
     <string name="status_autores">الدقة الذكية: آخر لعب چان %1$d فريم، خلّيت الارتفاع %2$d بكسل.</string>
-    <string name="status_fsr_fallback">FSR طيّح اللعبة على تعريف كارتك، رجّعتك على SGSR1 وحده.</string>
+    <string name="status_fsr_fallback">اللعبة طاحت ويه FSR قبل أول صورة. خلّيت اختيارك مثل ما هو؛ إذا تكررت غيّره من «تكبير الصورة».</string>
     <string name="setting_sharpen">الحدّة: %1$s</string>
     <string name="sharpen_low">خفيفة</string>
     <string name="sharpen_default">عادية</string>
@@ -199,6 +199,9 @@
     <string name="label_discover">🔬 وضع الاكتشاف (الدم والدمج)</string>
     <string name="discover_on">شغّال: بالتشغيل الجاي (يحضّر الكود مرة) شغّل ❤️ و💥 بالترينر وانضرب كم ضربة. بعدها طفّيه حتى يرجع الأداء.</string>
     <string name="discover_off">طافي. الأماكن اللي انلكت محفوظة وتشتغل وحدها.</string>
+    <string name="label_trainer_new">🛠 الترينر الجديد (CT.ENGINE)</string>
+    <string name="trainer_new_on">الترينر الجديد شغّال: عناوين ومؤشرات، تثبيت وتعديل، بحث، استرجاع وتصدير. القديم باقي مثل ما هو.</string>
+    <string name="trainer_new_off">رجعت للترينر القديم بس.</string>
     <string name="label_ct_only">🧩 الترينر: جدول CT فقط</string>
     <string name="ct_only_on">جدول CT فقط: خطافاتنا والاكتشاف طافية من التشغيل الجاي.</string>
     <string name="ct_only_off">الترينر كامل: غشّاتنا ترجع ويّا الجدول من التشغيل الجاي.</string>

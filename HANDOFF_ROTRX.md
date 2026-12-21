@@ -237,3 +237,17 @@ before delivery, and honesty about what was only tested on the host and not on t
   algorithm (no ffx headers, no bit-cast approximations, texelFetch only) + a one-pass clamped sharpen;
   SGSR1's slot/layout/push constants (sharpen 0.1/0.3/0.5). CPU mirror test: flat image exact,
   ramp max err 0.0014, hard edge no overshoot and centred. Guarded by fsr-guard-v1.
+
+## rotrx.24 — fsr-guard-v2, ct-ingame-v1, ctv-v1
+- Owner: rotrx.23's FSR reached up to 120 FPS for him; asked that the chosen FSR never auto-switch.
+  fsr-guard-v2: launcher only shows a toast after an FSR crash, the pref is kept.
+- ct-ingame-v1: «📂 استدعاء CT من هنا» in the ⚡ panel (ACTION_OPEN_DOCUMENT in RottrActivity, copied to
+  files/ct/active.ct). Value entries load at once; AA scripts need the next launch (hooks are AOT-compiled).
+- ctv-v1 (setting «الترينر الجديد (CT.ENGINE)», default off; the old trainer is untouched):
+  android/native/rotrx_ctv.c ports the owner's CT.ENGINE cttable.cpp to C: nested CheatEntries/groups,
+  static / ROTTR.exe+off / "ROTTR.exe"+off / [ptr] expressions, CE pointer chains (last <Offset> first),
+  Byte/2/4/8/Float/Double, write, freeze (100 ms thread, re-resolves the chain), restore-all, scanner add,
+  export (CE XML, scripts re-emitted raw) to Downloads via MediaStore. Memory only via process_vm_readv/
+  writev on self (bad pointers fail, no crash). Panel: value cards (✏ write / 📌 freeze / ⏹), memory scan
+  (4/2 bytes, float; new, =, increased, decreased, changed, same; + adds a result) on trainer slot 7.
+  tests/test_rotrx_ctv.c: chains, moved pointer, broken pointer, dll, freeze thread, restore, export/re-import.

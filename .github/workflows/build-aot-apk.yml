@@ -147,6 +147,8 @@ jobs:
           /tmp/test_rotrx_hooks
           cc -O2 -std=gnu11 -Wall -Wextra -Werror -Wno-format-truncation -Iandroid/native tests/test_rotrx_ct.c android/native/rotrx_ct.c -lm -o /tmp/test_rotrx_ct
           /tmp/test_rotrx_ct tests/fixtures/rotrx_selftest.ct
+          cc -O2 -std=gnu11 -Wall -Wextra -Werror -Wno-format-truncation -Iandroid/native tests/test_rotrx_ctv.c android/native/rotrx_ctv.c -lm -lpthread -o /tmp/test_rotrx_ctv
+          /tmp/test_rotrx_ctv
           cc -O2 -std=gnu11 -Wall -Wextra -Werror -Iandroid/native tests/test_rotrx_trainer.c android/native/rotrx_trainer.c -lm -lpthread -o /tmp/test_rotrx_trainer
           /tmp/test_rotrx_trainer
       - name: Build AOT-only APK

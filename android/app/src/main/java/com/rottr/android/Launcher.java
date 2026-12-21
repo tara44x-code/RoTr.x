@@ -109,7 +109,7 @@ public class Launcher extends Activity {
     private View[] catPages;
     private int openCat = -1;
     private ProgressBar bar;
-    private IceRow play, graphicsBtn, controlsBtn, exitBtn, optionsBtn, repoBtn, licBtn, autoTuneBtn, ctBtn, discoverBtn, ctOnlyBtn, turboBtn;
+    private IceRow play, graphicsBtn, controlsBtn, exitBtn, optionsBtn, repoBtn, licBtn, autoTuneBtn, ctBtn, discoverBtn, ctOnlyBtn, turboBtn, trModeBtn;
     private IceRow importBtn, packBtn;
     private Button cancelBtn;
     // ice-launcher-v1 (was modern-launcher-v1): this screen is both the
@@ -282,6 +282,7 @@ public class Launcher extends Activity {
     static final String PREF_AUTOTUNED = "rotrx_autotuned_v1";
     static final String PREF_DISCOVER = "rotrx_discover_v1";
     static final String PREF_CT_ONLY = "rotrx_ct_only_v1";  // ct-only-v1: default ON (owner's choice)
+    static final String PREF_TRAINER_NEW = "rotrx_trainer_ctengine_v1";  // ctv-v1: default OFF (old trainer)
     static final String PREF_TURBO = "rotrx_turbo_v1";      // turbo-v1: ADPF hints, default ON // discover-v1: watch health stores (one-time, slower)
     static final String PREF_AUTOTUNED2 = "rotrx_autotuned_v3"; // perf-v1: re-tune once after the 11-22 FPS report
     /** {tier name, res mode, preset, fps, aa, upscale} */
@@ -2115,6 +2116,18 @@ public class Launcher extends Activity {
         setupRow(ctOnlyBtn, "ic_sliders", null, R.string.label_ct_only, MODE_TOGGLE);
         ctOnlyBtn.valueSprite = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_CT_ONLY, true) ? "toggle_on" : "toggle_off";
         addFeature(pageOptions, ctOnlyBtn, 100, 10);
+        // ctv-v1: old trainer (unchanged) or the new CT.ENGINE trainer on top of it
+        trModeBtn = featureButton(R.string.label_trainer_new, v -> {
+            SharedPreferences cp = getSharedPreferences(PREFS, MODE_PRIVATE);
+            boolean on = !cp.getBoolean(PREF_TRAINER_NEW, false);
+            cp.edit().putBoolean(PREF_TRAINER_NEW, on).apply();
+            trModeBtn.valueSprite = on ? "toggle_on" : "toggle_off";
+            trModeBtn.invalidate();
+            showStatus(getString(on ? R.string.trainer_new_on : R.string.trainer_new_off));
+        });
+        setupRow(trModeBtn, "ic_sliders", null, R.string.label_trainer_new, MODE_TOGGLE);
+        trModeBtn.valueSprite = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_TRAINER_NEW, false) ? "toggle_on" : "toggle_off";
+        addFeature(pageOptions, trModeBtn, 100, 10);
         licBtn = featureButton(R.string.label_licenses, v -> showLicenses());
         setupRow(licBtn, "ic_info", "lbl_about", R.string.label_licenses, MODE_ARROW);
         addFeature(pageOptions, licBtn, 100, 10);
@@ -2337,10 +2350,10 @@ public class Launcher extends Activity {
         if (ps != null) for (android.app.ActivityManager.RunningAppProcessInfo pi : ps)
             if (pi.processName != null && pi.processName.endsWith(":game")) return;   /* still running */
         pend.delete();
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_UPSCALE, "sgsr1").commit();
-        android.util.Log.i("ROTTRRecomp", "rotrx fsr-guard-v1 fallback sgsr1");
+        /* fsr-guard-v2 (owner): never change the chosen upscaler; only say
+         * that the last launch died before FSR's first frame. */
+        android.util.Log.i("ROTTRRecomp", "rotrx fsr-guard-v2 crash noted, upscaler kept");
         android.widget.Toast.makeText(this, getString(R.string.status_fsr_fallback), android.widget.Toast.LENGTH_LONG).show();
-        updateSettingButtons();
     }
     /* auto-res-v1: with an upscaler on, step the render height down one
      * mode when the last session was GPU-bound under 52 FPS, and back up

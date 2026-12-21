@@ -57,7 +57,7 @@ final class TrainerPanel extends FrameLayout {
     private final Runnable statusPoll = new Runnable() {
         @Override public void run() {
             syncCt();
-            if (getVisibility() == VISIBLE) { for (Cheat c : cheats) refreshStatus(c); refreshCt(); }
+            if (getVisibility() == VISIBLE) { for (Cheat c : cheats) refreshStatus(c); refreshCt(); refreshCtv(); }
             ui.postDelayed(this, 1000);
         }
     };
@@ -184,6 +184,267 @@ final class TrainerPanel extends FrameLayout {
         for (Cheat c : cheats) if (!ctOnly || c.kind == 5) list.addView(card(c));   // ct-only-v1: table + speed only
         ctList = list;
         addCtSection(list);
+        addCtvSection(list);
+    }
+
+    // ---- ct-ingame-v1 + ctv-v1: CT.ENGINE trainer ------------------------
+    // The old trainer above is untouched. This section only appears when
+    // «الترينر الجديد» is on; the in-game CT import button is always shown.
+    private LinearLayout ctvBox;
+    private TextView[] ctvVal = new TextView[0];
+    private int[] ctvIdx = new int[0];
+    private TextView scanStatus;
+    private LinearLayout scanResults;
+    private int scanType = 3;                 // ctv type: 3 = 4 Bytes, 2 = 2 Bytes, 5 = Float
+    private static final int SCAN_SLOT = 7;
+    private boolean ctvLoadedOnce;
+
+    private boolean ctvMode() {
+        return act.getSharedPreferences(Launcher.PREFS, Context.MODE_PRIVATE).getBoolean(Launcher.PREF_TRAINER_NEW, false);
+    }
+    private static int trTypeOf(int ctvType) { return ctvType == 5 ? T_FLOAT : ctvType == 2 ? T_WORD : T_INT; }
+
+    private void addCtvSection(LinearLayout list) {
+        LinearLayout imp = new LinearLayout(act);
+        imp.setOrientation(LinearLayout.HORIZONTAL);
+        addBtn(imp, "📂 استدعاء CT من هنا", v -> {
+            if (act instanceof RottrActivity) ((RottrActivity) act).pickCtFromGame();
+        });
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ilp.topMargin = dp(4); ilp.bottomMargin = dp(8);
+        list.addView(imp, ilp);
+        ctvBox = new LinearLayout(act);
+        ctvBox.setOrientation(LinearLayout.VERTICAL);
+        list.addView(ctvBox);
+        rebuildCtv();
+    }
+
+    void reloadCtv() {
+        if (!ctvMode()) { rebuildCtv(); return; }
+        java.io.File f = Launcher.ctFile(act);
+        if (f.exists()) {
+            try { RottrActivity.nativeCtvLoad(f.getAbsolutePath()); } catch (Throwable t) { Log.e("ROTTRRecomp", "rotrx ctv-v1 load " + t); }
+        }
+        ctvLoadedOnce = true;
+        rebuildCtv();
+    }
+
+    private void rebuildCtv() {
+        if (ctvBox == null) return;
+        ctvBox.removeAllViews();
+        if (!ctvMode()) return;
+        if (!ctvLoadedOnce) { reloadCtv(); return; }
+        TextView hdr = text("🛠 الترينر الجديد (CT.ENGINE)", 17f, Color.rgb(255, 214, 222), true);
+        hdr.setPadding(dp(4), dp(10), dp(4), dp(4));
+        ctvBox.addView(hdr);
+        LinearLayout tools = new LinearLayout(act);
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        addBtn(tools, "↩ استرجاع الكل", v -> {
+            int n = RottrActivity.nativeCtvRestore();
+            Toast.makeText(act, "انطفت كل التثبيتات ورجعت " + n + " قيمة لأصلها", Toast.LENGTH_SHORT).show();
+            rebuildCtv();
+        });
+        addBtn(tools, "💾 تصدير CT", v -> exportCtv());
+        ctvBox.addView(tools, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        int n;
+        try { n = RottrActivity.nativeCtvCount(); } catch (Throwable t) { n = 0; }
+        java.util.List<TextView> vals = new java.util.ArrayList<>();
+        java.util.List<Integer> idx = new java.util.ArrayList<>();
+        int values = 0;
+        for (int i = 0; i < n; i++) {
+            int type = RottrActivity.nativeCtvType(i);
+            if (type == 8 || type == 9) continue;            // scripts live in the section above
+            String name = RottrActivity.nativeCtvDesc(i);
+            int depth = RottrActivity.nativeCtvDepth(i);
+            if (type == 7) {
+                TextView g = text("📁 " + name, 14f, Color.rgb(255, 190, 200), true);
+                g.setPadding(dp(6 + 14 * depth), dp(6), dp(4), dp(2));
+                g.setTextDirection(View.TEXT_DIRECTION_LTR);
+                ctvBox.addView(g);
+                continue;
+            }
+            values++;
+            final int ix = i;
+            LinearLayout card = new LinearLayout(act);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(box(Color.argb(170, 20, 16, 30), Color.argb(150, 120, 60, 170), 12));
+            card.setPadding(dp(10), dp(6), dp(10), dp(6));
+            String tname = type == 1 ? "Byte" : type == 2 ? "2 Bytes" : type == 3 ? "4 Bytes" : type == 4 ? "8 Bytes" : type == 5 ? "Float" : "Double";
+            TextView t = text((RottrActivity.nativeCtvCustom(i) == 1 ? "🔎 " : "") + name + "  ·  " + tname, 14.5f, Color.WHITE, true);
+            t.setTextDirection(View.TEXT_DIRECTION_LTR);
+            card.addView(t);
+            TextView val = text("القيمة: …", 13f, Color.rgb(200, 200, 220), true);
+            card.addView(val);
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            addBtn(row, "✏ اكتب", v -> {
+                Double d = typed(); if (d == null) return;
+                boolean ok = RottrActivity.nativeCtvWrite(ix, d);
+                Toast.makeText(act, ok ? "✓ انكتبت " + fmt(d) : "ما انكتبت: العنوان مو جاهز", Toast.LENGTH_SHORT).show();
+                refreshCtv();
+            });
+            addBtn(row, "📌 ثبّت", v -> {
+                Double d = number.length() == 0 ? currentValue(ix) : typed();
+                if (d == null) { Toast.makeText(act, "العنوان مو جاهز بعد", Toast.LENGTH_SHORT).show(); return; }
+                boolean ok = RottrActivity.nativeCtvFreeze(ix, true, d);
+                Log.i("ROTTRRecomp", "rotrx ctv-v1 freeze " + ix + " ok=" + ok);
+                refreshCtv();
+            });
+            addBtn(row, "⏹", v -> { RottrActivity.nativeCtvFreeze(ix, false, 0); refreshCtv(); });
+            card.addView(row);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(6);
+            lp.leftMargin = dp(14 * depth);
+            ctvBox.addView(card, lp);
+            vals.add(val); idx.add(i);
+        }
+        if (values == 0) {
+            TextView e = text("الجدول ما بيه عناوين أو مؤشرات (بس سكربتات). استخدم البحث تحت حتى تلكى قيمة وتضيفها.", 12f, Color.rgb(200, 180, 190), false);
+            e.setPadding(dp(4), dp(4), dp(4), dp(6));
+            ctvBox.addView(e);
+        }
+        ctvVal = vals.toArray(new TextView[0]);
+        ctvIdx = new int[idx.size()];
+        for (int k = 0; k < ctvIdx.length; k++) ctvIdx[k] = idx.get(k);
+        addScanner();
+        refreshCtv();
+    }
+
+    private static String fmt(double d) {
+        return d == Math.rint(d) && Math.abs(d) < 1e15 ? String.valueOf((long) d) : String.valueOf((float) d);
+    }
+    private Double currentValue(int i) {
+        String r = RottrActivity.nativeCtvRead(i);
+        if (r == null || !r.startsWith("1 ")) return null;
+        try { return Double.parseDouble(r.split(" ")[1]); } catch (Exception e) { return null; }
+    }
+
+    private void refreshCtv() {
+        for (int k = 0; k < ctvVal.length; k++) {
+            int i = ctvIdx[k];
+            String r;
+            try { r = RottrActivity.nativeCtvRead(i); } catch (Throwable t) { return; }
+            double[] fz = RottrActivity.nativeCtvFrozen(i);
+            String s;
+            if (r != null && r.startsWith("1 ")) {
+                String[] p = r.split(" ");
+                double d = Double.parseDouble(p[1]);
+                s = "القيمة: " + fmt(d) + "   @" + p[2];
+                ctvVal[k].setTextColor(fz[0] == 1 ? Color.rgb(120, 235, 150) : Color.rgb(200, 200, 220));
+            } else {
+                s = "⏳ " + (r == null ? "" : r.substring(Math.min(2, r.length())));
+                ctvVal[k].setTextColor(Color.rgb(255, 200, 120));
+            }
+            if (fz[0] == 1) s += "  📌 " + fmt(fz[1]);
+            ctvVal[k].setText(s);
+        }
+    }
+
+    private void addScanner() {
+        TextView h = text("🔎 بحث الذاكرة", 15f, Color.rgb(255, 214, 222), true);
+        h.setPadding(dp(4), dp(10), dp(4), dp(2));
+        ctvBox.addView(h);
+        LinearLayout types = new LinearLayout(act);
+        types.setOrientation(LinearLayout.HORIZONTAL);
+        final Button[] tb = new Button[3];
+        int[] tv = {3, 2, 5};
+        String[] tn = {"4 Bytes", "2 Bytes", "Float"};
+        for (int k = 0; k < 3; k++) {
+            final int kk = k;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(36), 1f);
+            lp.setMargins(dp(2), 0, dp(2), 0);
+            tb[k] = btn(tn[k], v -> { scanType = tv[kk]; for (int j = 0; j < 3; j++) tb[j].setAlpha(tv[j] == scanType ? 1f : 0.45f); });
+            tb[k].setAlpha(tv[k] == scanType ? 1f : 0.45f);
+            types.addView(tb[k], lp);
+        }
+        ctvBox.addView(types);
+        LinearLayout r1 = new LinearLayout(act);
+        r1.setOrientation(LinearLayout.HORIZONTAL);
+        addBtn(r1, "بحث جديد", v -> scan(-1));
+        addBtn(r1, "= الرقم", v -> scan(CMP_EXACT));
+        ctvBox.addView(r1);
+        LinearLayout r2 = new LinearLayout(act);
+        r2.setOrientation(LinearLayout.HORIZONTAL);
+        addBtn(r2, "زادت", v -> scan(CMP_INC));
+        addBtn(r2, "نقصت", v -> scan(CMP_DEC));
+        addBtn(r2, "تغيّرت", v -> scan(4));
+        addBtn(r2, "نفسها", v -> scan(CMP_SAME));
+        LinearLayout.LayoutParams r2lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r2lp.topMargin = dp(4);
+        ctvBox.addView(r2, r2lp);
+        scanStatus = text("اكتب الرقم بالأزرار ودوس «بحث جديد». بعدين غيّره باللعبة ودوس تالي.", 12f, Color.rgb(200, 180, 190), false);
+        scanStatus.setPadding(dp(4), dp(4), dp(4), dp(4));
+        ctvBox.addView(scanStatus);
+        scanResults = new LinearLayout(act);
+        scanResults.setOrientation(LinearLayout.VERTICAL);
+        ctvBox.addView(scanResults);
+    }
+
+    private boolean scanBusy;
+    private void scan(int cmp) {
+        if (scanBusy) return;
+        Double v = (cmp == -1 || cmp == CMP_EXACT) ? typed() : Double.valueOf(0);
+        if (v == null) return;
+        scanBusy = true;
+        scanStatus.setText("⏳ دا أدور…");
+        final int type = trTypeOf(scanType);
+        new Thread(() -> {
+            long n;
+            try {
+                n = cmp == -1 ? RottrActivity.nativeTrFirstExact(SCAN_SLOT, type, v) : RottrActivity.nativeTrNext(SCAN_SLOT, cmp, v);
+            } catch (Throwable t) { n = -99; }
+            final long res = n;
+            final double[] rs = res > 0 && res <= 200 ? RottrActivity.nativeTrResults(SCAN_SLOT, 40) : new double[0];
+            ui.post(() -> { scanBusy = false; showScan(res, rs); });
+        }, "rotrx-ctv-scan").start();
+    }
+
+    private void showScan(long n, double[] rs) {
+        scanResults.removeAllViews();
+        if (n < 0) { scanStatus.setText("صار خطأ (" + n + ")، سوّ «بحث جديد»"); return; }
+        scanStatus.setText(n + " نتيجة" + (n > 200 ? "، كمّل تالي حتى تقل عن 200" : ""));
+        for (int k = 0; k + 1 < rs.length; k += 2) {
+            final long addr = (long) rs[k];
+            final double val = rs[k + 1];
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            TextView t = text(String.format(java.util.Locale.US, "%X  =  %s", addr, fmt(val)), 12.5f, Color.WHITE, false);
+            t.setTextDirection(View.TEXT_DIRECTION_LTR);
+            row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            Button add = btn("+", v -> {
+                int i = RottrActivity.nativeCtvAdd(addr, scanType, String.format(java.util.Locale.US, "بحث %X", addr));
+                Toast.makeText(act, i >= 0 ? "✓ انضاف للقائمة" : "ما انضاف", Toast.LENGTH_SHORT).show();
+                rebuildCtv();
+            });
+            row.addView(add, new LinearLayout.LayoutParams(dp(48), dp(34)));
+            scanResults.addView(row);
+        }
+    }
+
+    private void exportCtv() {
+        new Thread(() -> {
+            String msg;
+            try {
+                java.io.File tmp = new java.io.File(act.getCacheDir(), "rotrx_export.CT");
+                int n = RottrActivity.nativeCtvExport(tmp.getAbsolutePath());
+                if (n < 0) throw new java.io.IOException("write failed");
+                String name = "RoTrx_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.US).format(new java.util.Date()) + ".CT";
+                android.content.ContentValues cv = new android.content.ContentValues();
+                cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+                cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
+                cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                android.net.Uri uri = act.getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (uri == null) throw new java.io.IOException("no Downloads");
+                try (java.io.OutputStream os = act.getContentResolver().openOutputStream(uri);
+                     java.io.InputStream in = new java.io.FileInputStream(tmp)) {
+                    byte[] b = new byte[16384]; int r;
+                    while ((r = in.read(b)) > 0) os.write(b, 0, r);
+                }
+                msg = "✓ انحفظ " + n + " عنصر بالتنزيلات: " + name;
+            } catch (Exception e) { msg = "ما انحفظ: " + e.getMessage(); }
+            final String m = msg;
+            ui.post(() -> Toast.makeText(act, m, Toast.LENGTH_LONG).show());
+        }, "rotrx-ctv-export").start();
     }
 
     private View card(Cheat c) {
@@ -631,6 +892,7 @@ final class TrainerPanel extends FrameLayout {
         }
         syncCt();
         refreshCt();
+        if (ctvMode() && !ctvLoadedOnce) reloadCtv(); else refreshCtv();
     }
     void hide() { setVisibility(GONE); }
     boolean isOpen() { return getVisibility() == VISIBLE; }

@@ -339,6 +339,76 @@ public class RottrActivity extends SDLActivity {
     static native void nativeCtLock(int i, int mode);
     static native void nativeCtDamage(int i, int on, float mult);
     static native long[] nativeCtExtra(int i);
+    // ctv-v1: CT.ENGINE trainer (value entries) + scanner results
+    static native int nativeCtvLoad(String path);
+    static native int nativeCtvCount();
+    static native String nativeCtvDesc(int i);
+    static native int nativeCtvType(int i);
+    static native int nativeCtvDepth(int i);
+    static native int nativeCtvCustom(int i);
+    static native String nativeCtvRead(int i);
+    static native boolean nativeCtvWrite(int i, double v);
+    static native boolean nativeCtvFreeze(int i, boolean on, double v);
+    static native double[] nativeCtvFrozen(int i);
+    static native int nativeCtvRestore();
+    static native int nativeCtvAdd(long addr, int type, String desc);
+    static native int nativeCtvExport(String path);
+    static native double[] nativeTrResults(int slot, int max);
+
+    /* ct-ingame-v1: pick a .CT from inside the game (⚡ panel). The table is
+     * copied to the same files/ct/active.ct the launcher uses. Value entries
+     * (addresses/pointers) load at once; Auto Assembler scripts hook game
+     * code that is compiled at start, so they take effect next launch. */
+    static final int PICK_CT_GAME = 9101;
+    void pickCtFromGame() {
+        try {
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, PICK_CT_GAME);
+        } catch (Throwable t) {
+            android.widget.Toast.makeText(this, "ما انفتحت نافذة الملفات: " + t.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+    @Override
+    protected void onActivityResult(int req, int res, android.content.Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != PICK_CT_GAME || res != RESULT_OK || data == null || data.getData() == null) return;
+        final android.net.Uri uri = data.getData();
+        new Thread(() -> {
+            String msg;
+            try {
+                byte[] b;
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new java.io.IOException("no stream");
+                    b = Updater.readAll(in);
+                }
+                String t = new String(b, java.nio.charset.StandardCharsets.UTF_8);
+                if (!t.contains("<CheatTable") || b.length > (8 << 20)) throw new java.io.IOException("مو ملف CT");
+                java.io.File oldf = Launcher.ctFile(this);
+                String old = oldf.exists() ? new String(java.nio.file.Files.readAllBytes(oldf.toPath()), java.nio.charset.StandardCharsets.UTF_8) : "";
+                oldf.getParentFile().mkdirs();
+                try (java.io.FileOutputStream os = new java.io.FileOutputStream(oldf)) { os.write(b); }
+                int scripts = t.split("<AssemblerScript>", -1).length - 1;
+                int vals = -1;
+                boolean ctv = getSharedPreferences(Launcher.PREFS, MODE_PRIVATE).getBoolean(Launcher.PREF_TRAINER_NEW, false);
+                if (ctv) vals = nativeCtvLoad(oldf.getAbsolutePath());
+                Log.i("ROTTRRecomp", "rotrx ct-ingame-v1 imported scripts=" + scripts + " ctv=" + vals);
+                boolean sameScripts = old.equals(t);
+                msg = "✓ انستورد الجدول (" + scripts + " سكربت)"
+                        + (ctv ? " · " + Math.max(0, vals) + " عنصر بالترينر الجديد، تشتغل هسه" : "")
+                        + (scripts > 0 && !sameScripts ? "\nالسكربتات تشتغل بالتشغيل الجاي (تنبني ويه اللعبة)." : "")
+                        + (!ctv ? "\nللعناوين والمؤشرات فعّل «الترينر الجديد» من الإعدادات." : "");
+            } catch (Exception e) {
+                msg = "ما انستورد: " + e.getMessage();
+            }
+            final String m = msg;
+            runOnUiThread(() -> {
+                android.widget.Toast.makeText(this, m, android.widget.Toast.LENGTH_LONG).show();
+                if (trainerPanel != null) trainerPanel.reloadCtv();
+            });
+        }, "ct-ingame").start();
+    }
     private TrainerPanel trainerPanel;
     private TextView trainerBtn;
 
