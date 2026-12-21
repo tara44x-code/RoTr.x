@@ -857,7 +857,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     if (g_sw < g_sh) { int t = g_sw; g_sw = g_sh; g_sh = t; }
     const char *fps_env = getenv("W64_FPS_CAP");
     int fps_cap = fps_env ? atoi(fps_env) : 60;
-    if (fps_cap != 30 && fps_cap != 60 && fps_cap != 90 && fps_cap != 120) fps_cap = 60;
+    if (fps_cap != 30 && fps_cap != 40 && fps_cap != 45 && fps_cap != 60 && fps_cap != 90 && fps_cap != 120) fps_cap = 60;
     const char *preset = getenv("W64_GFX_PRESET");
     if (!preset || !*preset) preset = "balanced";
     w64_user32_set_screen(g_sw, g_sh);

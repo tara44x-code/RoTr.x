@@ -827,7 +827,7 @@ public class RottrActivity extends SDLActivity {
          * stale env can never enable an upscaler or a language. */
         String upscale = (in != null && in.hasExtra("upscale_mode")) ? in.getStringExtra("upscale_mode")
                 : Launcher.upscaleMode(prefs);
-        if (!"sgsr1".equals(upscale) && !"fsr1".equals(upscale)) upscale = "off";
+        if (!"sgsr1".equals(upscale) && !"fsr1".equals(upscale) && !"fsr1c".equals(upscale)) upscale = "off";
         String sharpen = (in != null && in.hasExtra("upscale_sharpen")) ? in.getStringExtra("upscale_sharpen")
                 : Launcher.sharpenMode(prefs);
         if (!"low".equals(sharpen) && !"high".equals(sharpen)) sharpen = "default";
@@ -840,7 +840,7 @@ public class RottrActivity extends SDLActivity {
         java.io.File fsrPend = new java.io.File(getFilesDir(), "fsr_pending");
         java.io.File fsrOk = new java.io.File(getFilesDir(), "fsr_ok");
         fsrOk.delete();
-        if ("fsr1".equals(upscale)) {
+        if ("fsr1".equals(upscale) || "fsr1c".equals(upscale)) {
             try (java.io.FileOutputStream fo = new java.io.FileOutputStream(fsrPend)) { fo.write('1'); fo.getFD().sync(); }
             catch (Throwable ignored) { }
             nativeSetenv("ROTRX_UP_OK_PATH", fsrOk.getAbsolutePath());
@@ -863,8 +863,11 @@ public class RottrActivity extends SDLActivity {
         /* Most 120 Hz OLED panels reject 30 Hz and fall back to 120 Hz; request 60 Hz (exact 2x divider) for 30 FPS. */
         /* FG on: the panel must show both frames, so request twice the
          * real cap (30 -> 60 Hz, 60 -> 120 Hz), never over 120. */
+        /* pace-v2: 40 = every 3rd vsync at 120 Hz, 45 = every 2nd at 90 Hz,
+         * so each frame stays on screen the same time (no 2-3 judder). */
         lp.preferredRefreshRate = winfg ? (float) Math.min(120, fpsCap * 2)
-                : (fpsCap <= 30) ? 60f : (float) fpsCap;
+                : (fpsCap <= 30) ? 60f : fpsCap == 40 ? 120f : fpsCap == 45 ? 90f : (float) fpsCap;
+        Log.i("ROTTRRecomp", "rotrx pace-v2 cap=" + fpsCap + " hz=" + lp.preferredRefreshRate);
         getWindow().setAttributes(lp);
 
         /* Vulkan driver selection (Auto / Bundled Turnip / System / Custom .zip/.so) */

@@ -1,0 +1,31 @@
+#version 450
+// fsr-compute-v1: compute-shader twin of fsr1_rcas.frag (same FP32 FSR 1 code),
+// the path God of War III's Android port uses. Writes a padded RGBA8
+// storage image (extent rounded up to 8, so no out-of-bounds store and no
+// imageSize query); the presenter copies the real rect to the panel.
+#extension GL_GOOGLE_include_directive : enable
+// upscale-v1: AMD FidelityFX FSR 1 RCAS, FP32 (FSR_RCAS_F), official
+// headers as in fsr1_easu.frag. pc.con0 is the official FsrRcasCon()
+// value; pc.con1.xy is the output size, used only to clamp the cross
+// taps inside the image (texelFetch outside is undefined in Vulkan,
+// the official compute sample relies on imageLoad behaviour).
+#define A_GPU 1
+#define A_GLSL 1
+#include "ffx_a.h"
+layout(set = 0, binding = 0) uniform sampler2D uSrc;
+layout(push_constant) uniform Push { uvec4 con0; uvec4 con1; uvec4 con2; uvec4 con3; } pc;
+layout(set = 0, binding = 1, rgba8) uniform writeonly image2D uDst;
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#define FSR_RCAS_F 1
+AF4 FsrRcasLoadF(ASU2 p) {
+    return texelFetch(uSrc, clamp(p, ASU2(0), ASU2(pc.con1.xy) - 1), 0);
+}
+void FsrRcasInputF(inout AF1 r, inout AF1 g, inout AF1 b) {}
+#include "ffx_fsr1.h"
+void main() {
+    AF3 c;
+    AU2 ip = AU2(gl_GlobalInvocationID.xy);
+    FsrRcasF(c.r, c.g, c.b, ip, pc.con0);
+    imageStore(uDst, ASU2(ip), vec4(c, 1.0));
+}

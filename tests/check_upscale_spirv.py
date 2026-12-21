@@ -11,7 +11,12 @@ import pathlib, re, sys
 hpp = pathlib.Path(__file__).resolve().parent.parent / "gfx/upscale/upscale_shaders.hpp"
 text = hpp.read_text()
 arrays = re.findall(r"static const uint32_t (\w+)_SPV\[\] = \{([^}]*)\};", text)
-assert [n for n, _ in arrays] == ["VERT", "FSR1_EASU", "FSR1_RCAS", "SGSR1"], arrays and [n for n, _ in arrays]
+_names = [n for n, _ in arrays]
+_base = ["VERT", "FSR1_EASU", "FSR1_RCAS", "SGSR1"]
+if "--after-regen" in sys.argv:  # fsr-compute-v1 adds the compute twins
+    assert _names == _base + ["FSR1C_EASU", "FSR1C_RCAS"], _names
+else:
+    assert _names in (_base, _base + ["FSR1C_EASU", "FSR1C_RCAS"]), _names
 for name, body in arrays:
     words = [int(w, 16) for w in re.findall(r"0x([0-9a-f]{8})u", body)]
     assert words and words[0] == 0x07230203, name
@@ -26,7 +31,7 @@ for name, body in arrays:
     assert i == len(words), name
     assert not (ops & {103, 104}), (name, ops & {103, 104})
     assert not (modes & {4459, 4460, 4461, 4462, 4463}), (name, modes)
-    if name == "FSR1_EASU" and "--after-regen" in sys.argv:  # fsr-adreno-v2: gather-free EASU
+    if name in ("FSR1_EASU", "FSR1C_EASU") and "--after-regen" in sys.argv:  # fsr-adreno-v2: gather-free EASU
         assert 96 not in ops, "FSR1_EASU still uses OpImageGather"
     print(name, len(words), "words OK, execution modes", sorted(modes))
 print("upscale SPIR-V OK")

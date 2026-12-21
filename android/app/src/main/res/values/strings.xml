@@ -26,6 +26,8 @@
     <string name="setting_dof">عمق الميدان: %1$s</string>
     <string name="setting_fps">الفريمات: %1$s</string>
     <string name="fps_30">30 · أبرد</string>
+    <string name="fps_40">40 · ثابت</string>
+    <string name="fps_45">45 · متوازن</string>
     <string name="fps_60">60</string>
     <string name="fps_90">90</string>
     <string name="fps_120">120</string>
@@ -33,8 +35,9 @@
     <string name="setting_upscale">تكبير الصورة: %1$s</string>
     <string name="upscale_sgsr1">SGSR1</string>
     <string name="upscale_fsr1">FSR1</string>
+    <string name="upscale_fsr1c">FSR1 حسابي (compute)</string>
     <string name="status_autores">الدقة الذكية: آخر لعب چان %1$d فريم، خلّيت الارتفاع %2$d بكسل.</string>
-    <string name="status_fsr_fallback">FSR1 طيّح اللعبة على تعريف كارتك، رجّعتك على SGSR1 وحده.</string>
+    <string name="status_fsr_fallback">FSR طيّح اللعبة على تعريف كارتك، رجّعتك على SGSR1 وحده.</string>
     <string name="setting_sharpen">الحدّة: %1$s</string>
     <string name="sharpen_low">خفيفة</string>
     <string name="sharpen_default">عادية</string>

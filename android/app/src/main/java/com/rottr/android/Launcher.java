@@ -84,7 +84,7 @@ public class Launcher extends Activity {
             "Chinese (Simplified)", "Chinese (Traditional)", "Korean", "Arabic"};
     static String upscaleMode(SharedPreferences p) {
         String m = p.getString(PREF_UPSCALE, "off");
-        return "sgsr1".equals(m) || "fsr1".equals(m) ? m : "off";
+        return "sgsr1".equals(m) || "fsr1".equals(m) || "fsr1c".equals(m) ? m : "off";
     }
     static String sharpenMode(SharedPreferences p) {
         String m = p.getString(PREF_SHARPEN, "default");
@@ -410,6 +410,11 @@ public class Launcher extends Activity {
         fpsBtn.valueText = getString(fps == 30 ? R.string.fps_30 : fps == 90 ? R.string.fps_90
                 : fps == 120 ? R.string.fps_120 : R.string.fps_60);
         fpsBtn.valueSprite = "val_fps_" + (fps == 30 || fps == 90 || fps == 120 ? fps : 60);
+        if (fps == 40 || fps == 45) {   // pace-v2: steady caps, live text (no sprite)
+            String t = getString(fps == 40 ? R.string.fps_40 : R.string.fps_45);
+            fpsBtn.setText(getString(R.string.setting_fps, t));
+            fpsBtn.valueText = t; fpsBtn.valueSprite = null;
+        }
         if (winfgBtn != null) {
             boolean fg = p.getBoolean(PREF_WINFG, false);
             winfgBtn.setText(getString(R.string.setting_winfg, getString(fg ? R.string.hud_on : R.string.hud_off)));
@@ -422,7 +427,8 @@ public class Launcher extends Activity {
             // jitter or near/far/FOV, so a temporal label would be fake.
             String up = upscaleMode(p);
             String upLabel = getString("sgsr1".equals(up) ? R.string.upscale_sgsr1
-                    : "fsr1".equals(up) ? R.string.upscale_fsr1 : R.string.hud_off);
+                    : "fsr1".equals(up) ? R.string.upscale_fsr1
+                    : "fsr1c".equals(up) ? R.string.upscale_fsr1c : R.string.hud_off);
             upscaleBtn.setText(getString(R.string.setting_upscale, upLabel));
             upscaleBtn.valueText = upLabel;
             upscaleBtn.valueSprite = null;
@@ -540,7 +546,7 @@ public class Launcher extends Activity {
     }
 
     private void cycleUpscale(int dir) {
-        cycleStringPref(PREF_UPSCALE, "off", new String[]{"off", "sgsr1", "fsr1"}, dir);
+        cycleStringPref(PREF_UPSCALE, "off", new String[]{"off", "sgsr1", "fsr1", "fsr1c"}, dir);   // fsr-compute-v1
     }
 
     private void cycleSharpen(int dir) {
@@ -553,7 +559,7 @@ public class Launcher extends Activity {
 
     private void cycleFps(int dir) {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-        int[] values = {30, 60, 90, 120};
+        int[] values = {30, 40, 45, 60, 90, 120};   // pace-v2
         int cur = p.getInt(PREF_FPS, defaultFps());
         int i = -1;
         for (int k = 0; k < values.length; k++) if (values[k] == cur) i = k;

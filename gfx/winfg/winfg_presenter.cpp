@@ -97,17 +97,20 @@ int upscale_mode() {
   if (g_upscale < 0) {
     const char* e = std::getenv("ROTTR_UPSCALE");
     g_upscale = e && !std::strcmp(e, "sgsr1") ? 1
-              : e && !std::strcmp(e, "fsr1") ? 2 : 0;
+              : e && !std::strcmp(e, "fsr1") ? 2
+              : e && !std::strcmp(e, "fsr1c") ? 3 : 0;   // fsr-compute-v1
     const char* s = std::getenv("ROTTR_UPSCALE_SHARP");
     WLOG("upscale-v1 mode=%s (ROTTR_UPSCALE=%s) sharpen=%s surface=%s spatial-only=1 fsr2=missing-motion-vectors-depth-jitter",
-         g_upscale == 1 ? "sgsr1" : g_upscale == 2 ? "fsr1" : "off",
+         g_upscale == 1 ? "sgsr1" : g_upscale == 2 ? "fsr1" : g_upscale == 3 ? "fsr1c" : "off",
          (e && *e) ? e : "<unset>", (s && *s) ? s : "default",
          std::getenv("ROTTR_SURFACE_SIZE") ? std::getenv("ROTTR_SURFACE_SIZE") : "<unset>");
   }
   return g_upscale;
 }
 bool upscale_on() { return upscale_mode() != 0; }
-const char* upscale_name() { return upscale_mode() == 1 ? "sgsr1" : "fsr1"; }
+const char* upscale_name() {
+  return upscale_mode() == 1 ? "sgsr1" : upscale_mode() == 3 ? "fsr1c" : "fsr1";
+}
 // Launcher Sharpen Low/Default/High. SGSR1 EdgeSharpness 1.2/1.6/2.0
 // (upstream range 1.0..2.0, upstream default 2.0 = our High); FSR1 RCAS
 // stops 1.0/0.5/0.2 (0 = maximum, each stop halves the sharpness).
@@ -244,6 +247,11 @@ struct State {
   VkRenderPass up_rp_dst = VK_NULL_HANDLE, up_rp_inter = VK_NULL_HANDLE;
   VkPipeline up_pipe_sgsr = VK_NULL_HANDLE, up_pipe_easu = VK_NULL_HANDLE,
              up_pipe_rcas = VK_NULL_HANDLE;
+  // fsr-compute-v1: compute EASU/RCAS (sampler + storage image per set)
+  VkDescriptorSetLayout up_cdsl = VK_NULL_HANDLE;
+  VkDescriptorPool up_cdpool = VK_NULL_HANDLE;
+  VkPipelineLayout up_clayout = VK_NULL_HANDLE;
+  VkPipeline up_pipe_ceasu = VK_NULL_HANDLE, up_pipe_crcas = VK_NULL_HANDLE;
   std::unordered_map<VkImage, std::pair<VkImageView, VkFramebuffer>> up_dst_fbs;
   // FG-off ring: cmd/fence/history/FSR intermediates per slot, waited
   // only when the slot comes round again. Win-FG mode reuses slot 0's
@@ -261,6 +269,10 @@ struct State {
     VkImageView inter_view[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
     VkFramebuffer inter_fb[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
     VkDescriptorSet sets[4] = {};
+    VkImage cout[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};            // fsr-compute-v1
+    VkDeviceMemory cout_mem[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+    VkImageView cout_view[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+    VkDescriptorSet csets[4] = {};
     VkQueryPool queries = VK_NULL_HANDLE;
     bool queries_written = false;
   };
@@ -452,14 +464,32 @@ void destroy_owned() {
       if (s.inter_fb[i] && dfb) dfb(g.device, s.inter_fb[i], nullptr);
       s.inter_fb[i] = VK_NULL_HANDLE;
       one(s.inter[i], s.inter_mem[i], s.inter_view[i]);
+      one(s.cout[i], s.cout_mem[i], s.cout_view[i]);
     }
     std::memset(s.sets, 0, sizeof s.sets);
+    std::memset(s.csets, 0, sizeof s.csets);
     s.pending = false;
     s.queries_written = false;
   }
   auto dpi = dev_fn<PFN_vkDestroyPipeline>("vkDestroyPipeline");
-  for (VkPipeline* pp : {&g.up_pipe_sgsr, &g.up_pipe_easu, &g.up_pipe_rcas})
+  for (VkPipeline* pp : {&g.up_pipe_sgsr, &g.up_pipe_easu, &g.up_pipe_rcas,
+                         &g.up_pipe_ceasu, &g.up_pipe_crcas})
     if (*pp && dpi) { dpi(g.device, *pp, nullptr); *pp = VK_NULL_HANDLE; }
+  if (g.up_cdpool) {
+    if (auto f = dev_fn<PFN_vkDestroyDescriptorPool>("vkDestroyDescriptorPool"))
+      f(g.device, g.up_cdpool, nullptr);
+    g.up_cdpool = VK_NULL_HANDLE;
+  }
+  if (g.up_clayout) {
+    if (auto f = dev_fn<PFN_vkDestroyPipelineLayout>("vkDestroyPipelineLayout"))
+      f(g.device, g.up_clayout, nullptr);
+    g.up_clayout = VK_NULL_HANDLE;
+  }
+  if (g.up_cdsl) {
+    if (auto f = dev_fn<PFN_vkDestroyDescriptorSetLayout>("vkDestroyDescriptorSetLayout"))
+      f(g.device, g.up_cdsl, nullptr);
+    g.up_cdsl = VK_NULL_HANDLE;
+  }
   auto drp = dev_fn<PFN_vkDestroyRenderPass>("vkDestroyRenderPass");
   for (VkRenderPass* rp : {&g.up_rp_dst, &g.up_rp_inter})
     if (*rp && drp) { drp(g.device, *rp, nullptr); *rp = VK_NULL_HANDLE; }
@@ -502,6 +532,8 @@ void forget_device_state() {
   g.up_dpool = VK_NULL_HANDLE; g.up_layout = VK_NULL_HANDLE;
   g.up_rp_dst = g.up_rp_inter = VK_NULL_HANDLE;
   g.up_pipe_sgsr = g.up_pipe_easu = g.up_pipe_rcas = VK_NULL_HANDLE;
+  g.up_cdsl = VK_NULL_HANDLE; g.up_cdpool = VK_NULL_HANDLE; g.up_clayout = VK_NULL_HANDLE;
+  g.up_pipe_ceasu = g.up_pipe_crcas = VK_NULL_HANDLE;
   g.up_dst_fbs.clear();
   for (auto& s : g.up_slots) s = State::UpSlot{};
 }
@@ -798,6 +830,80 @@ VkPipeline make_up_pipeline(const uint32_t* frag, size_t frag_len,
   return pipe;
 }
 
+// fsr-compute-v1 ------------------------------------------------------
+VkExtent2D cs_extent() {  // panel extent padded to the 8x8 group size
+  return {(g.extent.width + 7u) & ~7u, (g.extent.height + 7u) & ~7u};
+}
+VkPipeline make_cs_pipeline(const uint32_t* code, size_t len, const char* what) {
+  VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+  mi.codeSize = len * 4; mi.pCode = code;
+  VkShaderModule m = VK_NULL_HANDLE;
+  if (dev_fn<PFN_vkCreateShaderModule>("vkCreateShaderModule")(
+          g.device, &mi, nullptr, &m) != VK_SUCCESS) {
+    WLOG("fsr-compute-v1 %s: shader module failed", what);
+    return VK_NULL_HANDLE;
+  }
+  VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+  ci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+  ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+  ci.stage.module = m; ci.stage.pName = "main";
+  ci.layout = g.up_clayout;
+  WLOG("fsr-compute-v1 creating %s pipeline", what);   // breadcrumb before the driver call
+  VkPipeline p = VK_NULL_HANDLE;
+  VkResult r = dev_fn<PFN_vkCreateComputePipelines>("vkCreateComputePipelines")(
+      g.device, VK_NULL_HANDLE, 1, &ci, nullptr, &p);
+  dev_fn<PFN_vkDestroyShaderModule>("vkDestroyShaderModule")(g.device, m, nullptr);
+  WLOG("fsr-compute-v1 %s pipeline %s (%d)", what, r == VK_SUCCESS ? "ok" : "FAILED", int(r));
+  return r == VK_SUCCESS ? p : VK_NULL_HANDLE;
+}
+bool ensure_upscale_compute() {
+  if (!format_ok(VK_FORMAT_R8G8B8A8_UNORM,
+                 VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT |
+                     VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+                     VK_FORMAT_FEATURE_BLIT_SRC_BIT,
+                 "fsr1c RGBA8 storage") ||
+      !format_ok(g.format, VK_FORMAT_FEATURE_BLIT_DST_BIT, "fsr1c swapchain blit"))
+    return up_fail("fsr1c format features missing");
+  VkDescriptorSetLayoutBinding b[2]{};
+  b[0].binding = 0; b[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  b[0].descriptorCount = 1; b[0].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+  b[1].binding = 1; b[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+  b[1].descriptorCount = 1; b[1].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+  VkDescriptorSetLayoutCreateInfo dci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+  dci.bindingCount = 2; dci.pBindings = b;
+  if (dev_fn<PFN_vkCreateDescriptorSetLayout>("vkCreateDescriptorSetLayout")(
+          g.device, &dci, nullptr, &g.up_cdsl) != VK_SUCCESS)
+    return up_fail("fsr1c descriptor layout failed");
+  VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 12},
+                                {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 12}};
+  VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+  pci.maxSets = 12; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
+  if (dev_fn<PFN_vkCreateDescriptorPool>("vkCreateDescriptorPool")(
+          g.device, &pci, nullptr, &g.up_cdpool) != VK_SUCCESS)
+    return up_fail("fsr1c descriptor pool failed");
+  for (auto& sl : g.up_slots) {
+    VkDescriptorSetLayout ls[4] = {g.up_cdsl, g.up_cdsl, g.up_cdsl, g.up_cdsl};
+    VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    ai.descriptorPool = g.up_cdpool; ai.descriptorSetCount = 4; ai.pSetLayouts = ls;
+    if (dev_fn<PFN_vkAllocateDescriptorSets>("vkAllocateDescriptorSets")(
+            g.device, &ai, sl.csets) != VK_SUCCESS)
+      return up_fail("fsr1c descriptor sets failed");
+  }
+  VkPushConstantRange pcr{VK_SHADER_STAGE_COMPUTE_BIT, 0, 64};
+  VkPipelineLayoutCreateInfo lci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+  lci.setLayoutCount = 1; lci.pSetLayouts = &g.up_cdsl;
+  lci.pushConstantRangeCount = 1; lci.pPushConstantRanges = &pcr;
+  if (dev_fn<PFN_vkCreatePipelineLayout>("vkCreatePipelineLayout")(
+          g.device, &lci, nullptr, &g.up_clayout) != VK_SUCCESS)
+    return up_fail("fsr1c pipeline layout failed");
+  g.up_pipe_ceasu = make_cs_pipeline(rottr_upscale::FSR1C_EASU_SPV,
+                                     rottr_upscale::FSR1C_EASU_LEN, "easu");
+  g.up_pipe_crcas = make_cs_pipeline(rottr_upscale::FSR1C_RCAS_SPV,
+                                     rottr_upscale::FSR1C_RCAS_LEN, "rcas");
+  if (!g.up_pipe_ceasu || !g.up_pipe_crcas) return up_fail("fsr1c pipeline failed");
+  return true;
+}
+
 bool ensure_upscale() {
   if (g.up_ready) return true;
   if (g.up_tried) return false;
@@ -870,7 +976,9 @@ bool ensure_upscale() {
   g.up_rp_inter = make_renderpass(VK_FORMAT_R8G8B8A8_UNORM,
                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
   if (!g.up_rp_dst || !g.up_rp_inter) return up_fail("renderpass failed");
-  if (upscale_mode() == 1) {
+  if (upscale_mode() == 3) {
+    if (!ensure_upscale_compute()) return false;
+  } else if (upscale_mode() == 1) {
     g.up_pipe_sgsr = make_up_pipeline(rottr_upscale::SGSR1_SPV,
                                       rottr_upscale::SGSR1_LEN, g.up_rp_dst,
                                       "sgsr1");
@@ -920,6 +1028,21 @@ bool ensure_up_slot(State::UpSlot& s, int n_inter, bool ring) {
                   work_extent(), &s.hist, &s.hist_mem, &s.hist_view,
                   "upscale history"))
     return false;
+  if (upscale_mode() == 3)   // fsr-compute-v1: padded storage images
+    for (int i = 0; i < n_inter; i++) {
+      if (!s.inter[i] &&
+          !make_image(VK_FORMAT_R8G8B8A8_UNORM,
+                      VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                      cs_extent(), &s.inter[i], &s.inter_mem[i],
+                      &s.inter_view[i], "fsr1c easu out"))
+        return false;
+      if (!s.cout[i] &&
+          !make_image(VK_FORMAT_R8G8B8A8_UNORM,
+                      VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                      cs_extent(), &s.cout[i], &s.cout_mem[i],
+                      &s.cout_view[i], "fsr1c rcas out"))
+        return false;
+    }
   if (upscale_mode() == 2)
     for (int i = 0; i < n_inter; i++) {
       if (!s.inter[i] &&
@@ -998,10 +1121,75 @@ void record_up_pass(VkCommandBuffer cmd, VkPipeline pipe, VkRenderPass rp,
 // src (internal, SHADER_READ_ONLY) -> dst panel image, ending in
 // PRESENT_SRC. Returns true when the real upscaler ran; false is the
 // named LINEAR full-panel blit fallback.
+void record_cs_pass(VkCommandBuffer cmd, VkPipeline pipe, VkDescriptorSet set,
+                    VkImageView src, VkImageView out, const void* push) {
+  VkDescriptorImageInfo ii[2] = {
+      {g.up_sampler, src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+      {VK_NULL_HANDLE, out, VK_IMAGE_LAYOUT_GENERAL}};
+  VkWriteDescriptorSet w[2]{};
+  for (int k = 0; k < 2; k++) {
+    w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w[k].dstSet = set; w[k].dstBinding = uint32_t(k); w[k].descriptorCount = 1;
+    w[k].descriptorType = k ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                            : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    w[k].pImageInfo = &ii[k];
+  }
+  dev_fn<PFN_vkUpdateDescriptorSets>("vkUpdateDescriptorSets")(g.device, 2, w, 0, nullptr);
+  dev_fn<PFN_vkCmdBindPipeline>("vkCmdBindPipeline")(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+  dev_fn<PFN_vkCmdBindDescriptorSets>("vkCmdBindDescriptorSets")(
+      cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.up_clayout, 0, 1, &set, 0, nullptr);
+  dev_fn<PFN_vkCmdPushConstants>("vkCmdPushConstants")(
+      cmd, g.up_clayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, 64, push);
+  VkExtent2D ce = cs_extent();
+  dev_fn<PFN_vkCmdDispatch>("vkCmdDispatch")(cmd, ce.width / 8, ce.height / 8, 1);
+}
+
+// fsr-compute-v1: src -> EASU (storage) -> RCAS (storage) -> blit of the
+// real rect onto the panel image (1:1, NEAREST: a copy that also handles
+// a BGRA swapchain), ending in PRESENT_SRC.
+void record_fsr1c(VkCommandBuffer cmd, VkImageView src_view, VkImage dst,
+                  State::UpSlot& s, int set_base, int i) {
+  const VkPipelineStageFlags CS = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+  VkExtent2D sw = work_extent();
+  uint32_t pc[16];
+  barrier(cmd, s.inter[i], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+          0, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, CS);
+  rottr_upscale::fsr1_easu_constants(pc, sw.width, sw.height, g.extent.width, g.extent.height);
+  record_cs_pass(cmd, g.up_pipe_ceasu, s.csets[set_base], src_view, s.inter_view[i], pc);
+  barrier(cmd, s.inter[i], VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+          VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, CS, CS);
+  barrier(cmd, s.cout[i], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+          0, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, CS);
+  rottr_upscale::fsr1_rcas_constants(pc, rcas_stops(), g.extent.width, g.extent.height);
+  record_cs_pass(cmd, g.up_pipe_crcas, s.csets[set_base + 1], s.inter_view[i], s.cout_view[i], pc);
+  barrier(cmd, s.cout[i], VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+          VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, CS,
+          VK_PIPELINE_STAGE_TRANSFER_BIT);
+  barrier(cmd, dst, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+          0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+          VK_PIPELINE_STAGE_TRANSFER_BIT);
+  VkImageBlit blit{};
+  blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+  blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+  blit.srcOffsets[1] = {int32_t(g.extent.width), int32_t(g.extent.height), 1};
+  blit.dstOffsets[1] = blit.srcOffsets[1];
+  dev_fn<PFN_vkCmdBlitImage>("vkCmdBlitImage")(
+      cmd, s.cout[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+      dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
+  barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+          VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT,
+          VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+}
+
 bool record_upscale_or_blit(VkCommandBuffer cmd, VkImage src, VkImageView src_view,
                             VkImage dst, State::UpSlot& s, int set_base,
                             int inter_idx) {
-  VkFramebuffer fb = g.up_ready ? up_dst_fb(dst) : VK_NULL_HANDLE;
+  if (g.up_ready && upscale_mode() == 3 && s.cout[inter_idx] &&
+      s.csets[set_base] && s.csets[set_base + 1]) {
+    record_fsr1c(cmd, src_view, dst, s, set_base, inter_idx);
+    return true;
+  }
+  VkFramebuffer fb = g.up_ready && upscale_mode() != 3 ? up_dst_fb(dst) : VK_NULL_HANDLE;
   if (g.up_ready && fb &&
       (upscale_mode() == 1 || s.inter_fb[inter_idx])) {
     VkExtent2D sw = work_extent();

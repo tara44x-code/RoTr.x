@@ -215,3 +215,14 @@ before delivery, and honesty about what was only tested on the host and not on t
 - auto-res-v1: HudView saves files/perf_last (after 30 s, every 15 s): n, avg fps, avg gpu, gpu-bound polls.
   Launcher (upscaler on, res unchanged since launch): ≥50% GPU-bound & fps<52 & gpu≥88 → one mode down;
   fps≥58 & gpu<70 → one mode up, cap h720. Between sessions, not live (the game's render size is fixed at start).
+
+## rotrx.22 — fsr-compute-v1, pace-v2
+- Owner device: FSR1 (fragment, 2 render passes) works on imported Turnip A8xx, crashes in vulkan.adreno.so.
+  GoW3 Android port (zFitness/gow3_android, shadPS4 core) runs FSR1 as compute shaders (FP16, gather) on Turnip.
+- fsr-compute-v1: new mode "fsr1c". gfx/upscale/shaders/fsr1_{easu,rcas}.comp = compute twins of our FP32
+  fragment shaders (gather-free EASU), 8x8 groups, RGBA8 storage images padded to multiples of 8 (no OOB
+  store, no imageSize). EASU -> storage -> RCAS -> storage -> 1:1 NEAREST blit onto the swapchain image.
+  Separate compute dsl/pool/layout; breadcrumb WLOGs around vkCreateComputePipelines. fsr-guard-v1 covers fsr1c.
+  Host: presenter syntax-checked with Khronos Vulkan-Headers; SPIR-V built + spirv-val'd in CI only.
+- pace-v2: FPS caps 40 (panel 120 Hz, every 3rd vsync) and 45 (panel 90 Hz, every 2nd vsync).
+  Pacer in hp_d3d11.cpp already takes any value; android_main accepts 40/45.
