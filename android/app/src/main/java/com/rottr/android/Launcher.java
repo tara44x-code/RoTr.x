@@ -84,7 +84,7 @@ public class Launcher extends Activity {
             "Chinese (Simplified)", "Chinese (Traditional)", "Korean", "Arabic"};
     static String upscaleMode(SharedPreferences p) {
         String m = p.getString(PREF_UPSCALE, "off");
-        return "sgsr1".equals(m) || "fsr1".equals(m) || "fsr1c".equals(m) ? m : "off";
+        return "sgsr1".equals(m) || "fsr1".equals(m) || "fsr1c".equals(m) || "fsr1m".equals(m) ? m : "off";
     }
     static String sharpenMode(SharedPreferences p) {
         String m = p.getString(PREF_SHARPEN, "default");
@@ -428,7 +428,8 @@ public class Launcher extends Activity {
             String up = upscaleMode(p);
             String upLabel = getString("sgsr1".equals(up) ? R.string.upscale_sgsr1
                     : "fsr1".equals(up) ? R.string.upscale_fsr1
-                    : "fsr1c".equals(up) ? R.string.upscale_fsr1c : R.string.hud_off);
+                    : "fsr1c".equals(up) ? R.string.upscale_fsr1c
+                    : "fsr1m".equals(up) ? R.string.upscale_fsr1m : R.string.hud_off);
             upscaleBtn.setText(getString(R.string.setting_upscale, upLabel));
             upscaleBtn.valueText = upLabel;
             upscaleBtn.valueSprite = null;
@@ -546,7 +547,7 @@ public class Launcher extends Activity {
     }
 
     private void cycleUpscale(int dir) {
-        cycleStringPref(PREF_UPSCALE, "off", new String[]{"off", "sgsr1", "fsr1", "fsr1c"}, dir);   // fsr-compute-v1
+        cycleStringPref(PREF_UPSCALE, "off", new String[]{"off", "sgsr1", "fsr1m", "fsr1", "fsr1c"}, dir);   // fsr-compute-v1
     }
 
     private void cycleSharpen(int dir) {

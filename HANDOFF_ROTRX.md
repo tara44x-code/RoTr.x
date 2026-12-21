@@ -226,3 +226,14 @@ before delivery, and honesty about what was only tested on the host and not on t
   Host: presenter syntax-checked with Khronos Vulkan-Headers; SPIR-V built + spirv-val'd in CI only.
 - pace-v2: FPS caps 40 (panel 120 Hz, every 3rd vsync) and 45 (panel 90 Hz, every 2nd vsync).
   Pacer in hp_d3d11.cpp already takes any value; android_main accepts 40/45.
+
+## rotrx.23 — fsr-mobile-v1, log-fix-v1
+- Device log rotrx.22: fsr1c crashed at the SAME vulkan.adreno.so offset as fsr1 (~3 s after start).
+  Common factor = ffx FSR shader code → the vendor shader compiler. Breadcrumbs were missing because
+  release builds gate every logger on W64_LOG (WLOG printed nothing).
+- log-fix-v1: WLOGK = ungated once-per-launch lines (upscale mode/ready/GATE FAILED/ACTIVE and the
+  fsr-compute/fsr-mobile pipeline breadcrumbs) to stderr.log, which the copy/export log already tails.
+- fsr-mobile-v1 ("fsr1m"): gfx/upscale/shaders/fsr1_mobile.frag, our own plain-GLSL rewrite of the EASU
+  algorithm (no ffx headers, no bit-cast approximations, texelFetch only) + a one-pass clamped sharpen;
+  SGSR1's slot/layout/push constants (sharpen 0.1/0.3/0.5). CPU mirror test: flat image exact,
+  ramp max err 0.0014, hard edge no overshoot and centred. Guarded by fsr-guard-v1.

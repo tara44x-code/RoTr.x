@@ -74,6 +74,17 @@ bool winfg_log_enabled() {
     std::fflush(stderr); \
   } } while (0)
 
+// log-fix-v1: release builds keep every logger off (W64_LOG unset), so
+// the upscaler's few setup lines never reached the exported log and the
+// "stderr (tail)" section kept showing an old debug session. These lines
+// are once-per-launch and always written (stderr = files/user/stderr.log).
+#define WLOGK(...) do { \
+    __android_log_print(ANDROID_LOG_INFO, "ROTTRWinFG", __VA_ARGS__); \
+    std::fprintf(stderr, "[WinFG] " __VA_ARGS__); \
+    std::fprintf(stderr, "\n"); \
+    std::fflush(stderr); \
+  } while (0)
+
 // HUD counters. input = real presents that reached the hook, output =
 // successful downstream vkQueuePresentKHR calls (real + generated), so the
 // HUD shift is measured, never arithmetic. state: 0 off/failed,
@@ -98,10 +109,11 @@ int upscale_mode() {
     const char* e = std::getenv("ROTTR_UPSCALE");
     g_upscale = e && !std::strcmp(e, "sgsr1") ? 1
               : e && !std::strcmp(e, "fsr1") ? 2
-              : e && !std::strcmp(e, "fsr1c") ? 3 : 0;   // fsr-compute-v1
+              : e && !std::strcmp(e, "fsr1c") ? 3   // fsr-compute-v1
+              : e && !std::strcmp(e, "fsr1m") ? 4 : 0;  // fsr-mobile-v1
     const char* s = std::getenv("ROTTR_UPSCALE_SHARP");
-    WLOG("upscale-v1 mode=%s (ROTTR_UPSCALE=%s) sharpen=%s surface=%s spatial-only=1 fsr2=missing-motion-vectors-depth-jitter",
-         g_upscale == 1 ? "sgsr1" : g_upscale == 2 ? "fsr1" : g_upscale == 3 ? "fsr1c" : "off",
+    WLOGK("upscale-v1 mode=%s (ROTTR_UPSCALE=%s) sharpen=%s surface=%s spatial-only=1 fsr2=missing-motion-vectors-depth-jitter",
+         g_upscale == 1 ? "sgsr1" : g_upscale == 2 ? "fsr1" : g_upscale == 3 ? "fsr1c" : g_upscale == 4 ? "fsr1m" : "off",
          (e && *e) ? e : "<unset>", (s && *s) ? s : "default",
          std::getenv("ROTTR_SURFACE_SIZE") ? std::getenv("ROTTR_SURFACE_SIZE") : "<unset>");
   }
@@ -109,7 +121,8 @@ int upscale_mode() {
 }
 bool upscale_on() { return upscale_mode() != 0; }
 const char* upscale_name() {
-  return upscale_mode() == 1 ? "sgsr1" : upscale_mode() == 3 ? "fsr1c" : "fsr1";
+  return upscale_mode() == 1 ? "sgsr1" : upscale_mode() == 3 ? "fsr1c"
+       : upscale_mode() == 4 ? "fsr1m" : "fsr1";
 }
 // Launcher Sharpen Low/Default/High. SGSR1 EdgeSharpness 1.2/1.6/2.0
 // (upstream range 1.0..2.0, upstream default 2.0 = our High); FSR1 RCAS
@@ -709,7 +722,7 @@ bool ensure_cmd(VkQueue queue) {
 
 bool up_fail(const char* reason) {
   if (!g.up_fail_reason)
-    WLOG("upscale-v1 GATE FAILED (%s): LINEAR full-panel blit fallback, "
+    WLOGK("upscale-v1 GATE FAILED (%s): LINEAR full-panel blit fallback, "
          "never top-left", reason);
   g.up_fail_reason = reason;
   return false;
@@ -840,7 +853,7 @@ VkPipeline make_cs_pipeline(const uint32_t* code, size_t len, const char* what) 
   VkShaderModule m = VK_NULL_HANDLE;
   if (dev_fn<PFN_vkCreateShaderModule>("vkCreateShaderModule")(
           g.device, &mi, nullptr, &m) != VK_SUCCESS) {
-    WLOG("fsr-compute-v1 %s: shader module failed", what);
+    WLOGK("fsr-compute-v1 %s: shader module failed", what);
     return VK_NULL_HANDLE;
   }
   VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
@@ -848,12 +861,12 @@ VkPipeline make_cs_pipeline(const uint32_t* code, size_t len, const char* what) 
   ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
   ci.stage.module = m; ci.stage.pName = "main";
   ci.layout = g.up_clayout;
-  WLOG("fsr-compute-v1 creating %s pipeline", what);   // breadcrumb before the driver call
+  WLOGK("fsr-compute-v1 creating %s pipeline", what);   // breadcrumb before the driver call
   VkPipeline p = VK_NULL_HANDLE;
   VkResult r = dev_fn<PFN_vkCreateComputePipelines>("vkCreateComputePipelines")(
       g.device, VK_NULL_HANDLE, 1, &ci, nullptr, &p);
   dev_fn<PFN_vkDestroyShaderModule>("vkDestroyShaderModule")(g.device, m, nullptr);
-  WLOG("fsr-compute-v1 %s pipeline %s (%d)", what, r == VK_SUCCESS ? "ok" : "FAILED", int(r));
+  WLOGK("fsr-compute-v1 %s pipeline %s (%d)", what, r == VK_SUCCESS ? "ok" : "FAILED", int(r));
   return r == VK_SUCCESS ? p : VK_NULL_HANDLE;
 }
 bool ensure_upscale_compute() {
@@ -978,6 +991,13 @@ bool ensure_upscale() {
   if (!g.up_rp_dst || !g.up_rp_inter) return up_fail("renderpass failed");
   if (upscale_mode() == 3) {
     if (!ensure_upscale_compute()) return false;
+  } else if (upscale_mode() == 4) {   // fsr-mobile-v1: one pass, SGSR1's slot/layout
+    WLOGK("fsr-mobile-v1 creating pipeline");
+    g.up_pipe_sgsr = make_up_pipeline(rottr_upscale::FSR1M_SPV,
+                                      rottr_upscale::FSR1M_LEN, g.up_rp_dst,
+                                      "fsr1m");
+    WLOGK("fsr-mobile-v1 pipeline %s", g.up_pipe_sgsr ? "ok" : "FAILED");
+    if (!g.up_pipe_sgsr) return up_fail("fsr1m pipeline failed");
   } else if (upscale_mode() == 1) {
     g.up_pipe_sgsr = make_up_pipeline(rottr_upscale::SGSR1_SPV,
                                       rottr_upscale::SGSR1_LEN, g.up_rp_dst,
@@ -994,7 +1014,7 @@ bool ensure_upscale() {
       return up_fail("fsr1 pipeline failed");
   }
   g.up_ready = true;
-  WLOG("upscale-v1 ready mode=%s src=%ux%u dst=%ux%u format=%d usage=0x%x fg=%d sharpen=%s",
+  WLOGK("upscale-v1 ready mode=%s src=%ux%u dst=%ux%u format=%d usage=0x%x fg=%d sharpen=%s",
        upscale_name(), src.width, src.height, dst.width, dst.height,
        int(g.format), unsigned(g.swap_usage), fg_enabled() ? 1 : 0,
        std::getenv("ROTTR_UPSCALE_SHARP") ? std::getenv("ROTTR_UPSCALE_SHARP")
@@ -1191,13 +1211,16 @@ bool record_upscale_or_blit(VkCommandBuffer cmd, VkImage src, VkImageView src_vi
   }
   VkFramebuffer fb = g.up_ready && upscale_mode() != 3 ? up_dst_fb(dst) : VK_NULL_HANDLE;
   if (g.up_ready && fb &&
-      (upscale_mode() == 1 || s.inter_fb[inter_idx])) {
+      (upscale_mode() == 1 || upscale_mode() == 4 || s.inter_fb[inter_idx])) {
     VkExtent2D sw = work_extent();
-    if (upscale_mode() == 1) {
+    if (upscale_mode() == 1 || upscale_mode() == 4) {
+      // fsr-mobile-v1 sharpen 0.1/0.3/0.5 from the same Low/Default/High
+      float sharp = upscale_mode() == 4 ? (sgsr_sharpness() - 1.0f) * 0.5f
+                                        : sgsr_sharpness();
       float pc[16] = {1.0f / float(sw.width), 1.0f / float(sw.height),
                       float(sw.width), float(sw.height),
                       float(g.extent.width), float(g.extent.height),
-                      sgsr_sharpness(), 0};
+                      sharp, 0};
       record_up_pass(cmd, g.up_pipe_sgsr, g.up_rp_dst, fb, s.sets[set_base],
                      src_view, pc);
     } else {
@@ -1247,7 +1270,7 @@ void note_upscale(bool ran) {
     g.upscaled++;
     if (!g.up_active_logged) {
       g.up_active_logged = true;
-      WLOG("upscale-v1 ACTIVE mode=%s first frame %ux%u -> %ux%u fg=%d",
+      WLOGK("upscale-v1 ACTIVE mode=%s first frame %ux%u -> %ux%u fg=%d",
            upscale_name(), work_extent().width, work_extent().height,
            g.extent.width, g.extent.height, fg_enabled() ? 1 : 0);
       /* fsr-guard-v1: tell the launcher this upscaler survived setup */

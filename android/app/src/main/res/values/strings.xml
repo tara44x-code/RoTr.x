@@ -35,6 +35,7 @@
     <string name="setting_upscale">تكبير الصورة: %1$s</string>
     <string name="upscale_sgsr1">SGSR1</string>
     <string name="upscale_fsr1">FSR1</string>
+    <string name="upscale_fsr1m">FSR1 خفيف (موبايل)</string>
     <string name="upscale_fsr1c">FSR1 حسابي (compute)</string>
     <string name="status_autores">الدقة الذكية: آخر لعب چان %1$d فريم، خلّيت الارتفاع %2$d بكسل.</string>
     <string name="status_fsr_fallback">FSR طيّح اللعبة على تعريف كارتك، رجّعتك على SGSR1 وحده.</string>

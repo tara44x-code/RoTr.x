@@ -827,7 +827,7 @@ public class RottrActivity extends SDLActivity {
          * stale env can never enable an upscaler or a language. */
         String upscale = (in != null && in.hasExtra("upscale_mode")) ? in.getStringExtra("upscale_mode")
                 : Launcher.upscaleMode(prefs);
-        if (!"sgsr1".equals(upscale) && !"fsr1".equals(upscale) && !"fsr1c".equals(upscale)) upscale = "off";
+        if (!"sgsr1".equals(upscale) && !"fsr1".equals(upscale) && !"fsr1c".equals(upscale) && !"fsr1m".equals(upscale)) upscale = "off";
         String sharpen = (in != null && in.hasExtra("upscale_sharpen")) ? in.getStringExtra("upscale_sharpen")
                 : Launcher.sharpenMode(prefs);
         if (!"low".equals(sharpen) && !"high".equals(sharpen)) sharpen = "default";
@@ -840,7 +840,7 @@ public class RottrActivity extends SDLActivity {
         java.io.File fsrPend = new java.io.File(getFilesDir(), "fsr_pending");
         java.io.File fsrOk = new java.io.File(getFilesDir(), "fsr_ok");
         fsrOk.delete();
-        if ("fsr1".equals(upscale) || "fsr1c".equals(upscale)) {
+        if ("fsr1".equals(upscale) || "fsr1c".equals(upscale) || "fsr1m".equals(upscale)) {
             try (java.io.FileOutputStream fo = new java.io.FileOutputStream(fsrPend)) { fo.write('1'); fo.getFD().sync(); }
             catch (Throwable ignored) { }
             nativeSetenv("ROTRX_UP_OK_PATH", fsrOk.getAbsolutePath());
