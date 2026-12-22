@@ -55,7 +55,9 @@ import java.util.Locale;
  * (Auto / Bundled Turnip / System / Custom .zip/.so), saves, presets, and launches the game.
  */
 public class Launcher extends Activity {
-    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3, EXPORT_LOG = 4, PICK_CT = 5;
+    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3, EXPORT_LOG = 4, PICK_CT = 5,
+            BACKUP_SAVE = 6, RESTORE_SAVE = 7;   // backup-v1
+    private boolean updateMode;                  // update-v1: re-import compares same-size files too
 
     /** ct-v1: the imported Cheat Engine table the game reads at boot. */
     static java.io.File ctFile(android.content.Context c) { return new java.io.File(new java.io.File(c.getFilesDir(), "ct"), "active.ct"); }
@@ -109,7 +111,7 @@ public class Launcher extends Activity {
     private View[] catPages;
     private int openCat = -1;
     private ProgressBar bar;
-    private IceRow play, graphicsBtn, controlsBtn, exitBtn, optionsBtn, repoBtn, licBtn, autoTuneBtn, ctBtn, discoverBtn, ctOnlyBtn, turboBtn, trModeBtn;
+    private IceRow play, graphicsBtn, controlsBtn, exitBtn, optionsBtn, repoBtn, licBtn, autoTuneBtn, ctBtn, discoverBtn, ctOnlyBtn, turboBtn, trModeBtn, backupBtn, restoreBtn, updateGameBtn;
     private IceRow importBtn, packBtn;
     private Button cancelBtn;
     // ice-launcher-v1 (was modern-launcher-v1): this screen is both the
@@ -2049,6 +2051,33 @@ public class Launcher extends Activity {
         addFeature(pageOptions, importDrvBtn, 100, 10);
         addFeature(pageOptions, removeDrvBtn, 100, 10);
         if (clearJitBtn != null) addFeature(pageOptions, clearJitBtn, 100, 10);
+        // backup-v1 / update-v1
+        backupBtn = featureButton(R.string.label_backup, v -> {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("application/zip");
+            i.putExtra(Intent.EXTRA_TITLE, "RoTrx_backup_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(new java.util.Date()) + ".zip");
+            startActivityForResult(i, BACKUP_SAVE);
+        });
+        setupRow(backupBtn, "ic_download", null, R.string.label_backup, MODE_NONE);
+        addFeature(pageOptions, backupBtn, 100, 10);
+        restoreBtn = featureButton(R.string.label_restore, v -> {
+            if (gameProcessRunning()) { showStatus(getString(R.string.backup_game_running)); return; }
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, RESTORE_SAVE);
+        });
+        setupRow(restoreBtn, "ic_folder", null, R.string.label_restore, MODE_NONE);
+        addFeature(pageOptions, restoreBtn, 100, 10);
+        updateGameBtn = featureButton(R.string.label_update_game, v -> {
+            if (gameProcessRunning()) { showStatus(getString(R.string.backup_game_running)); return; }
+            updateMode = true;
+            showStatus(getString(R.string.update_game_pick));
+            pickFolder();
+        });
+        setupRow(updateGameBtn, "ic_folder", null, R.string.label_update_game, MODE_NONE);
+        addFeature(pageOptions, updateGameBtn, 100, 10);
         addFeature(pageOptions, exportLogBtn, 100, 10);
         addFeature(pageOptions, copyLogBtn, 100, 10);
         if (fontLauncher == null && enSprites && ice("lbl_about") != null) {
@@ -2683,8 +2712,113 @@ public class Launcher extends Activity {
         startActivityForResult(i, PICK_FOLDER);
     }
 
+    // ---- backup-v1 ------------------------------------------------------
+    private boolean gameProcessRunning() {
+        android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        java.util.List<android.app.ActivityManager.RunningAppProcessInfo> ps = am == null ? null : am.getRunningAppProcesses();
+        if (ps != null) for (android.app.ActivityManager.RunningAppProcessInfo pi : ps)
+            if (pi.processName != null && pi.processName.endsWith(":game")) return true;
+        return false;
+    }
+    private String prefsToJson() {
+        org.json.JSONObject o = new org.json.JSONObject();
+        try {
+            for (java.util.Map.Entry<String, ?> e : getSharedPreferences(PREFS, MODE_PRIVATE).getAll().entrySet()) {
+                Object v = e.getValue();
+                org.json.JSONObject x = new org.json.JSONObject();
+                if (v instanceof Boolean) x.put("t", "b"); else if (v instanceof Integer) x.put("t", "i");
+                else if (v instanceof Long) x.put("t", "l"); else if (v instanceof Float) x.put("t", "f");
+                else if (v instanceof java.util.Set) { x.put("t", "set"); v = new org.json.JSONArray((java.util.Set<?>) v); }
+                else if (v instanceof String) x.put("t", "s"); else continue;
+                x.put("v", v);
+                o.put(e.getKey(), x);
+            }
+        } catch (org.json.JSONException ignored) { }
+        return o.toString();
+    }
+    /** Settings come back as saved, except anything pointing at a driver file
+     *  (that file may not exist on this install). */
+    private int prefsFromJson(String json) {
+        int n = 0;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(json);
+            SharedPreferences.Editor ed = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
+            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) {
+                String k = it.next();
+                String kl = k.toLowerCase(Locale.ROOT);
+                if (kl.contains("driver") || kl.startsWith("drv")) continue;
+                org.json.JSONObject x = o.getJSONObject(k);
+                String t = x.getString("t");
+                if ("b".equals(t)) ed.putBoolean(k, x.getBoolean("v"));
+                else if ("i".equals(t)) ed.putInt(k, x.getInt("v"));
+                else if ("l".equals(t)) ed.putLong(k, x.getLong("v"));
+                else if ("f".equals(t)) ed.putFloat(k, (float) x.getDouble("v"));
+                else if ("s".equals(t)) ed.putString(k, x.getString("v"));
+                else if ("set".equals(t)) {
+                    org.json.JSONArray a = x.getJSONArray("v");
+                    java.util.Set<String> s = new java.util.HashSet<>();
+                    for (int j = 0; j < a.length(); j++) s.add(a.getString(j));
+                    ed.putStringSet(k, s);
+                } else continue;
+                n++;
+            }
+            ed.commit();
+        } catch (org.json.JSONException e) { android.util.Log.w("ROTTRRecomp", "rotrx backup-v1 prefs " + e); }
+        return n;
+    }
+    private void doBackup(Uri uri) {
+        new Thread(() -> {
+            String msg;
+            try (java.io.OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
+                if (os == null) throw new java.io.IOException("no stream");
+                int n = SaveBackup.write(os, saveDir(this), ctFile(this), prefsToJson(), BuildConfig.VERSION_NAME);
+                android.util.Log.i("ROTTRRecomp", "rotrx backup-v1 wrote " + n + " file(s)");
+                msg = getString(R.string.backup_done, n);
+            } catch (Exception e) { msg = getString(R.string.backup_failed, String.valueOf(e.getMessage())); }
+            final String m = msg;
+            ui.post(() -> showStatus(m));
+        }, "backup").start();
+    }
+    private void doRestore(Uri uri) {
+        new Thread(() -> {
+            String msg;
+            try {
+                /* safety copy of what is here now, in Downloads, before anything changes */
+                String name = "RoTrx_auto_before_restore_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new java.util.Date()) + ".zip";
+                android.content.ContentValues cv = new android.content.ContentValues();
+                cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+                cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/zip");
+                cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                Uri safe = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (safe == null) throw new java.io.IOException("no Downloads for the safety copy");
+                try (java.io.OutputStream os = getContentResolver().openOutputStream(safe)) {
+                    if (os == null) throw new java.io.IOException("no stream for the safety copy");
+                    SaveBackup.write(os, saveDir(this), ctFile(this), prefsToJson(), BuildConfig.VERSION_NAME);
+                }
+                SaveBackup.Restored r;
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new java.io.IOException("no stream");
+                    r = SaveBackup.read(in, saveDir(this), ctFile(this), getFilesDir());
+                }
+                int np = r.prefsJson != null ? prefsFromJson(r.prefsJson) : 0;
+                android.util.Log.i("ROTTRRecomp", "rotrx backup-v1 restored saves=" + r.saves + " ct=" + r.ct + " prefs=" + np);
+                msg = getString(R.string.restore_done, r.saves, name);
+            } catch (Exception e) { msg = getString(R.string.restore_failed, String.valueOf(e.getMessage())); }
+            final String m = msg;
+            ui.post(() -> { showStatus(m); refresh(); updateSettingButtons(); });
+        }, "restore").start();
+    }
+
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == BACKUP_SAVE || req == RESTORE_SAVE) {
+            if (res == RESULT_OK && data != null && data.getData() != null) {
+                if (req == BACKUP_SAVE) doBackup(data.getData()); else doRestore(data.getData());
+            }
+            return;
+        }
+        if (req == PICK_FOLDER && res != RESULT_OK) updateMode = false;
+
         if (req == EXPORT_LOG && res == RESULT_OK && data != null && data.getData() != null) {
             Uri uri = data.getData();
             new Thread(() -> {
@@ -2760,12 +2894,15 @@ public class Launcher extends Activity {
         Uri tree = data.getData();
         setBusy(true);
         File dest = bestImportDir(this);
+        final boolean upd = updateMode;
+        updateMode = false;
         importer = new GameImporter(this, dest, (file, done, total, bps) -> ui.post(() -> {
             bar.setProgress(total > 0 ? (int) (done * 1000 / total) : 0);
             String rate = bps > 0 ? String.format(Locale.ROOT, " (%.0f MB/s)", bps / 1e6) : "";
             showStatus(getString(R.string.progress_copying, file, done / 1e9, total / 1e9, rate));
         }));
         new Thread(() -> {
+            importer.verifySame = upd;   // update-v1
             GameImporter.Result r = importer.importTree(tree);
             ui.post(() -> {
                 importer = null;

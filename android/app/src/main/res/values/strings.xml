@@ -199,6 +199,16 @@
     <string name="label_discover">🔬 وضع الاكتشاف (الدم والدمج)</string>
     <string name="discover_on">شغّال: بالتشغيل الجاي (يحضّر الكود مرة) شغّل ❤️ و💥 بالترينر وانضرب كم ضربة. بعدها طفّيه حتى يرجع الأداء.</string>
     <string name="discover_off">طافي. الأماكن اللي انلكت محفوظة وتشتغل وحدها.</string>
+    <string name="label_backup">💾 نسخ احتياطي (الحفظ والإعدادات)</string>
+    <string name="label_restore">♻️ استرجاع نسخة احتياطية</string>
+    <string name="label_update_game">🔄 تحديث ملفات اللعبة (الدبلجة والتعديلات)</string>
+    <string name="backup_done">✓ انحفظت النسخة الاحتياطية (%1$d ملف)</string>
+    <string name="backup_failed">ما انحفظت النسخة: %1$s</string>
+    <string name="restore_done">✓ رجع الحفظ (%1$d ملف) والإعدادات. نسخة من اللي چان قبل بالتنزيلات: %2$s</string>
+    <string name="restore_failed">ما رجعت النسخة، وما تغيّر شي: %1$s</string>
+    <string name="backup_game_running">سكّر اللعبة أول، بعدين سوّها.</string>
+    <string name="update_game_pick">اختار مجلد اللعبة الأصلي. ينسخ بس الملفات اللي تغيّرت، والحفظ ما ينمس.</string>
+    <string name="update_game_done">✓ تحديث ملفات اللعبة: انسخ %1$d ملف متغيّر من %2$d. الحفظ ما انمس.</string>
     <string name="label_trainer_new">🛠 الترينر الجديد (CT.ENGINE)</string>
     <string name="trainer_new_on">الترينر الجديد شغّال: عناوين ومؤشرات، تثبيت وتعديل، بحث، استرجاع وتصدير. القديم باقي مثل ما هو.</string>
     <string name="trainer_new_off">رجعت للترينر القديم بس.</string>

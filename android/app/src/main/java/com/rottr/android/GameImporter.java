@@ -54,6 +54,33 @@ final class GameImporter {
         this.progress = progress;
     }
     void cancel() { cancelled = true; }
+    /** update-v1: also check same-size files by content samples (start, middle,
+     *  end), so a mod that keeps the size (dub, texture) is still copied. */
+    volatile boolean verifySame;
+    int updatedFiles;
+
+    private boolean sampleDiffers(Uri doc, File local, long size) {
+        final int CH = 64 << 10;
+        long[] at = size <= 3L * CH ? new long[] {0} : new long[] {0, size / 2 - CH / 2, size - CH};
+        byte[] a = new byte[CH], b = new byte[CH];
+        try (android.os.ParcelFileDescriptor pfd = cr.openFileDescriptor(doc, "r");
+             java.io.FileInputStream rin = new java.io.FileInputStream(pfd.getFileDescriptor());
+             java.io.RandomAccessFile lf = new java.io.RandomAccessFile(local, "r")) {
+            FileChannel rc = rin.getChannel();
+            for (long off : at) {
+                int len = (int) Math.min(CH, size - off);
+                ByteBuffer rb = ByteBuffer.wrap(a, 0, len);
+                rc.position(off);
+                while (rb.hasRemaining()) if (rc.read(rb) < 0) return true;
+                lf.seek(off);
+                lf.readFully(b, 0, len);
+                for (int i = 0; i < len; i++) if (a[i] != b[i]) return true;
+            }
+            return false;
+        } catch (Exception e) {
+            return false;   /* unreadable sample: keep the existing copy */
+        }
+    }
 
     static boolean skipped(String rel) {
         String l = rel.toLowerCase(Locale.ROOT).replace('\\', '/');
@@ -160,11 +187,16 @@ final class GameImporter {
             for (Doc d : files) {
                 if (cancelled) return new Result(false, ctx.getString(R.string.imp_cancelled));
                 File out = new File(dest, d.rel);
-                if (out.isFile() && out.length() == d.size) { done += d.size; tick(d.rel); }
-                else try (InputStream in = cr.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, d.id))) {
+                Uri du = DocumentsContract.buildDocumentUriUsingTree(tree, d.id);
+                boolean same = out.isFile() && out.length() == d.size;
+                if (same && verifySame && sampleDiffers(du, out, d.size)) same = false;
+                if (same) { done += d.size; tick(d.rel); }
+                else try (InputStream in = cr.openInputStream(du)) {
                     copy(in, out, d.rel);
+                    updatedFiles++;
                 }
             }
+            if (verifySame) return new Result(true, ctx.getString(R.string.update_game_done, updatedFiles, files.size()));
             return new Result(true, ctx.getString(R.string.imp_done, files.size(), total / 1e9));
         } catch (Exception e) {
             return new Result(false, ctx.getString(R.string.imp_failed, String.valueOf(e.getMessage())));

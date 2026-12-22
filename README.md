@@ -68,6 +68,17 @@ Earlier real device capture, 2026-12-15: Redmi Turbo 4 Pro / Adreno 825, HUD **1
 - Late texture pop-in after loading can still happen, especially while first-run caches build. Presets write real game settings, but every preset/phone combination is not device-proven.
 - ROTTR has no TAA, so shimmering can reduce but not be promised gone; FXAA hid it better than SMAA on the test phone. Win-FG + SGSR1 are device-proven on the imported Turnip path above; FSR1, System-driver upscaling, external mouse, non-English language files and physical-pad rumble still need device proof. The movie-only SKIP detector may not appear (it did not in the author's test). A later locked AOT miss on an untested path is possible.
 
+## مشاكل وحلول (RoTr.x)
+
+**دبلجة أو تعديل ما يبين باللعبة (مثلاً دبلجة عربية مدمجة بالفرنسية).**
+التطبيق يستورد **نسخة** من ملفات اللعبة ويشتغل منها، فأي تعديل تسويه على المجلد الأصلي بعد الاستيراد ما يوصل للعبة.
+الحل (تجربة صاحب المشروع): الإعدادات ← **«🔄 تحديث ملفات اللعبة»** واختار المجلد الأصلي. ينسخ بس الملفات اللي تغيّرت، وحتى اللي بنفس الحجم يقارن محتواها، والحفظ ما ينمس.
+بعدها اختار لغة الدبلجة من **«لغة اللعبة»** (مثلاً French). الطريقة القديمة، مسح مساحة التخزين وإعادة الاستيراد، تشتغل هم بس **تمسح الحفظ**.
+
+**الحفظ وين؟** بذاكرة التطبيق الخاصة، وما يوصله الكمبيوتر ولا مدير الملفات. احفظه بـ **«💾 نسخ احتياطي»** (ملف ZIP بيه الحفظ والإعدادات وجدول CT) ورجّعه بـ **«♻️ استرجاع»**. الاسترجاع ياخذ نسخة تلقائية من الموجود بالتنزيلات قبل ما يبدّل. مسح التطبيق أو مسح مساحة تخزينه يحذف الحفظ.
+
+**FSR يطيح على تعريف Qualcomm (Adreno 830).** FSR1 بنسخته الأصلية والحسابية يطيح داخل `vulkan.adreno.so`، ويشتغل على Turnip. استخدم SGSR1 أو «FSR1 خفيف (موبايل)». اختيار FSR يبقى ثابت وما يتحول وحده.
+
 ## Install
 1. Install the release APK (ARM64 Android).
 2. Import your own PC game folder in the launcher.

@@ -32,6 +32,8 @@ jobs:
           java -cp /tmp/rrt com.rottr.android.TestRenderRes
           javac -d /tmp/rrt android/app/src/main/java/com/rottr/android/RenderRes.java tests/TestAutoRes.java
           java -cp /tmp/rrt com.rottr.android.TestAutoRes
+          javac -d /tmp/rrt android/app/src/main/java/com/rottr/android/SaveBackup.java tests/TestSaveBackup.java
+          java -cp /tmp/rrt com.rottr.android.TestSaveBackup
           python3 tests/check_upscale_spirv.py
       # ---- Builder image from GHCR (built once, reused) ----
       - name: Log in to GHCR

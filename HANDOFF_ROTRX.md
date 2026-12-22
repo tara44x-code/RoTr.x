@@ -256,3 +256,17 @@ before delivery, and honesty about what was only tested on the host and not on t
 - Owner: with the new trainer on, show only the imported CT's list. TrainerPanel: new mode hides the
   fixed cards (built-in hooks, speed, coins) and the old Lara-only/x5 row on CT script cards; CT scripts
   (plain on/off) + CT values + scanner remain. Auto Lara in native godmode is unchanged.
+
+## rotrx.26 — backup-v1, update-v1
+- Correction: saves live in app-private internal storage (Launcher.saveDir = filesDir/saves), not
+  userDir/steam_saves; a PC cannot reach them. Clearing app storage deletes them.
+- Owner tip (2026-12-22): a dub installed into the source folder after import does not reach the game
+  (the app plays from its own copy); clear storage + re-import + language French made the Arabic dub work.
+- backup-v1: SaveBackup.java (plain java.util.zip) zips saves/, ct/active.ct, prefs.json (+ marker).
+  Restore unpacks to filesDir/restore_tmp first, rejects foreign zips and ../ entries, replaces saves only
+  on a complete backup, writes a safety copy of the current state to Downloads first; driver prefs are
+  not restored. Launcher rows «💾 نسخ احتياطي» (CREATE_DOCUMENT) / «♻️ استرجاع» (blocked while :game runs).
+  tests/TestSaveBackup.java in CI.
+- update-v1: «🔄 تحديث ملفات اللعبة» = folder import with GameImporter.verifySame: same-size files are
+  compared at 3 x 64 KiB samples (start/middle/end), so size-preserving mods are copied too; saves untouched.
+- README: «مشاكل وحلول» section (dub tip, save location/backup, FSR on Qualcomm).
